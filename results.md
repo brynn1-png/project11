@@ -1,11 +1,18 @@
 # Results Log
 
-## Current State Summary (Updated: 2026-11-07)
-- **Active Task:** Task #039 — Private Diagnostics
-- **Status:** 🟢 Code complete; hosted migration and acceptance pending
-- **Latest Result:** A private Diagnostics route records and displays server failures for the designated administrator.
-- **Verification:** 115 tests passed; TypeScript, ESLint, production build, and master SQL check passed. SQL integration and browser acceptance remain pending.
-- **Environment changed:** new Diagnostics migration and page on `codex/cashier-remittance`; no hosted database change from this task.
+## Current State Summary (Updated: 2026-11-24)
+- **Active Task:** Task #040 — Client-facing system guide
+- **Status:** 🟢 Complete
+- **Latest Result:** Eight-page PDF client guide created; Staff Accounts description corrected in the page guide.
+- **Verification:** PDF rendered and all pages visually reviewed; all expected page headings extracted; no text outside page bounds; `git diff --check` passed.
+- **Environment changed:** Documentation and PDF build script only; no application or database change.
+
+---
+
+## 2026-11-24 — Task #040: Client Guide Result
+**Outcome:** Created `output/pdf/south-emerald-client-guide.pdf` for nontechnical client handoff, with every page described in plain language and a reusable explanation sentence. Added roles, common store journeys, day close, a conceptual codebase explanation, glossary, and operating boundaries.
+**Verification:** PDF has eight A4 pages, searchable text, every expected page heading, and no extracted text outside page boundaries. Rendered PNGs of all pages were visually checked for clipping, spacing, headers, footers, and legibility. `git diff --check` passed.
+**Correction:** `docs/page-guide.md` now correctly describes administrator account creation and changes in Staff Accounts.
 
 ---
 

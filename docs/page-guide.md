@@ -75,7 +75,7 @@ This document describes the user-facing pages and the main paths between them in
 
 **Purpose:** View staff profiles, roles, and active/inactive status.
 
-**Flow:** Open from the Administration navigation group when permitted, then review the staff list. This view is read-only in the current interface; account creation and role changes are not provided here.
+**Flow:** Administrators open this view from the Administration navigation group to review employee accounts, add a sign-in, change a role, or deactivate/reactivate another account. Creating an account requires the server-side staff-management key to be configured. Changes are recorded in the audit log; administrators cannot change their own account from this page.
 
 ### Diagnostics
 

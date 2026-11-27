@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import {
   ArcElement,
   BarElement,
@@ -13,66 +13,41 @@ import {
   type ChartOptions,
 } from "chart.js";
 import { Bar, Doughnut } from "react-chartjs-2";
-import { getStockStatus, type Product, type StockTransaction } from "@/lib/types";
+import { getStockStatus, type Product } from "@/lib/types";
 
 ChartJS.register(ArcElement, BarElement, CategoryScale, LinearScale, Legend, Tooltip);
-
-const MANILA_DAY = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "Asia/Manila",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
-
-const DAY_LABEL = new Intl.DateTimeFormat("en-PH", {
-  timeZone: "Asia/Manila",
-  weekday: "short",
-  day: "numeric",
-});
 
 const textColor = "#5b6a5e";
 const gridColor = "#e7eee3";
 
-type DashboardChartsProps = {
-  products: Product[];
-  transactions: StockTransaction[];
-  variant: "movement" | "health";
-};
+type DashboardChartsProps =
+  | { variant: "movement"; points: Array<{ bucketStart: string; received: number; released: number }>; bucket: "day" | "month"; rangeLabel: string }
+  | { variant: "health"; products: Product[] };
 
-export function DashboardCharts({ products, transactions, variant }: DashboardChartsProps) {
-  const [referenceTime] = useState(() => Date.now());
+export function DashboardCharts(props: DashboardChartsProps) {
   const movement = useMemo(() => {
-    const days = Array.from({ length: 7 }, (_, index) => {
-      const date = new Date(referenceTime - (6 - index) * 86_400_000);
-      return { key: MANILA_DAY.format(date), label: DAY_LABEL.format(date) };
-    });
-
-    const received = new Map(days.map((day) => [day.key, 0]));
-    const released = new Map(days.map((day) => [day.key, 0]));
-
-    for (const transaction of transactions) {
-      const key = MANILA_DAY.format(new Date(transaction.createdAt));
-      const target = transaction.type === "Stock In" ? received : released;
-      if (target.has(key)) target.set(key, (target.get(key) ?? 0) + transaction.quantity);
-    }
-
+    if (props.variant !== "movement") return { labels: [], received: [], released: [] };
+    const formatter = new Intl.DateTimeFormat("en-PH", props.bucket === "month"
+      ? { month: "short", year: "2-digit", timeZone: "Asia/Manila" }
+      : { month: "short", day: "numeric", timeZone: "Asia/Manila" });
     return {
-      labels: days.map((day) => day.label),
-      received: days.map((day) => received.get(day.key) ?? 0),
-      released: days.map((day) => released.get(day.key) ?? 0),
+      labels: props.points.map((point) => formatter.format(new Date(`${point.bucketStart}T00:00:00+08:00`))),
+      received: props.points.map((point) => point.received),
+      released: props.points.map((point) => point.released),
     };
-  }, [referenceTime, transactions]);
+  }, [props]);
 
   const health = useMemo(() => {
     const counts = { inStock: 0, lowStock: 0, outOfStock: 0 };
-    for (const product of products) {
+    if (props.variant !== "health") return counts;
+    for (const product of props.products) {
       const status = getStockStatus(product);
       if (status === "In Stock") counts.inStock += 1;
       if (status === "Low Stock") counts.lowStock += 1;
       if (status === "Out of Stock") counts.outOfStock += 1;
     }
     return counts;
-  }, [products]);
+  }, [props]);
 
   const movementData: ChartData<"bar"> = {
     labels: movement.labels,
@@ -144,7 +119,7 @@ export function DashboardCharts({ products, transactions, variant }: DashboardCh
   const totalMovement = movement.received.reduce((sum, value) => sum + value, 0)
     + movement.released.reduce((sum, value) => sum + value, 0);
 
-  if (variant === "movement") {
+  if (props.variant === "movement") {
     return (
       <>
         <div className="h-[260px] sm:h-[300px]">
@@ -153,19 +128,19 @@ export function DashboardCharts({ products, transactions, variant }: DashboardCh
               data={movementData}
               options={movementOptions}
               role="img"
-              aria-label="Bar chart of units received and released for each of the last seven days"
+              aria-label={`Bar chart of units received and released for ${props.rangeLabel}`}
             />
           ) : (
             <div className="grid h-full place-items-center rounded-xl bg-[var(--muted)] px-6 text-center">
               <div>
-                <p className="text-sm font-semibold">No movement in the last 7 days</p>
-                <p className="mt-1 text-xs text-[var(--muted-foreground)]">Received stock and completed sales will appear here.</p>
+                <p className="text-sm font-semibold">No stock movement in this period</p>
+                <p className="mt-1 text-xs text-[var(--muted-foreground)]">Choose another period or record new stock activity.</p>
               </div>
             </div>
           )}
         </div>
         <span className="sr-only">
-          Seven-day totals: {movement.received.reduce((sum, value) => sum + value, 0)} units received and {movement.released.reduce((sum, value) => sum + value, 0)} units released.
+          {props.rangeLabel}: {movement.received.reduce((sum, value) => sum + value, 0)} units received and {movement.released.reduce((sum, value) => sum + value, 0)} units released.
         </span>
       </>
     );
@@ -174,7 +149,7 @@ export function DashboardCharts({ products, transactions, variant }: DashboardCh
   return (
     <>
       <div className="relative mx-auto h-[190px] w-full max-w-[240px]">
-        {products.length > 0 ? (
+        {props.products.length > 0 ? (
           <Doughnut
             data={healthData}
             options={healthOptions}
@@ -184,9 +159,9 @@ export function DashboardCharts({ products, transactions, variant }: DashboardCh
         ) : (
           <div className="grid h-full place-items-center rounded-full border border-dashed border-[var(--border)] text-center text-xs text-[var(--muted-foreground)]">No products yet</div>
         )}
-        {products.length > 0 && (
+        {props.products.length > 0 && (
           <div className="pointer-events-none absolute inset-0 grid place-items-center text-center" aria-hidden="true">
-            <div><strong className="block text-2xl tracking-[-0.03em]">{products.length}</strong><span className="text-[11px] text-[var(--muted-foreground)]">products</span></div>
+            <div><strong className="block text-2xl tracking-[-0.03em]">{props.products.length}</strong><span className="text-[11px] text-[var(--muted-foreground)]">products</span></div>
           </div>
         )}
       </div>

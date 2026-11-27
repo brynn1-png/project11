@@ -36,7 +36,7 @@ export default async function LoginPage() {
             <Image src="/brand/south-emerald-mark.svg" alt="" width={44} height={44} className="size-11 rounded-xl bg-white p-0.5" priority />
             <span className="text-lg font-bold">{APP_NAME}</span>
           </div>
-          <h2 className="text-3xl font-bold tracking-[-0.03em]">Welcome back</h2>
+          <h2 className="text-3xl font-bold tracking-[-0.03em]">Welcome</h2>
           <p className="mt-2 text-[var(--muted-foreground)]">Sign in to manage inventory and sales with your assigned staff account.</p>
           {configured ? <LoginForm /> : <SetupRequired />}
         </div>

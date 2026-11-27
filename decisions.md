@@ -1,10 +1,18 @@
 # Decision Log
 
-## Current State Summary (Updated: 2026-11-07)
-- **Active Decision:** Record server failures in a dedicated, restricted Diagnostics store
+## Current State Summary (Updated: 2026-11-24)
+- **Active Decision:** Deliver client documentation as a plain-language PDF
 - **Status:** 🟢 Approved by user
-- **Latest Decision:** Only the active administrator with Auth email `admin@gmail.com` can read the page and database records; server writes use the service-role key
+- **Latest Decision:** Explain each page with its purpose, common actions, and a sentence clients can reuse when describing it; explain the codebase by responsibility rather than source files.
 - **Open Questions:** Hosted SQL and browser acceptance remain pending for Product Issues and Diagnostics.
+
+---
+
+## 2026-11-24 — Task #040: Client Guide Format and Scope
+**Decision:** Create a branded A4 PDF for nontechnical readers, covering every current page, roles, common store journeys, end-of-day control, plain-language system architecture, glossary, and known operating boundaries.
+**Why:** The client needs to understand and explain the system, not maintain programming code. The user specifically requested PDF output.
+**Decision:** Correct the older Staff Accounts guide to match its actual create, role-change, and activation controls.
+**Why:** Leaving a contradictory description beside the client PDF would cause confusion.
 
 ---
 

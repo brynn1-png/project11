@@ -1,11 +1,23 @@
 # Progress Log
 
-## Current State Summary (Updated: 2026-11-07)
-- **Active Task:** Task #039 — Private Diagnostics
-- **Status:** 🟢 Done in code; hosted database acceptance pending
-- **Next Action:** Apply `20261107000300_failure_diagnostics.sql` after prior migrations, configure the server service-role key, and complete PND-011 acceptance.
-- **Blockers:** No local PostgreSQL service for SQL integration checks; hosted migration remains pending.
-- **Last Completed:** Task #039 code implementation on 2026-11-07
+## Current State Summary (Updated: 2026-11-24)
+- **Active Task:** Task #040 — Client-facing system guide
+- **Status:** 🟢 Done
+- **Next Action:** Share the PDF with the client; complete open hosted acceptance items separately.
+- **Blockers:** None for the documentation. Hosted feature checks remain in `pending.md`.
+- **Last Completed:** Task #040 on 2026-11-24
+
+---
+
+## 2026-11-24 — Task #040: Client-Facing System Guide
+**Status:** 🟢 Done
+**Summary:** Created an eight-page, plain-language PDF that explains every user-facing area, staff roles, daily workflows, system safeguards, and the codebase conceptually.
+**Steps completed:**
+- [x] Checked the current navigation, role permissions, key views, and feature status against the source.
+- [x] Corrected the outdated Staff Accounts paragraph in `docs/page-guide.md`.
+- [x] Generated `output/pdf/south-emerald-client-guide.pdf` using a reusable source script.
+- [x] Rendered and visually inspected all eight pages; checked extracted text, headings, page bounds, and diff formatting.
+**Notes:** No application behavior or database content changed.
 
 ---
 

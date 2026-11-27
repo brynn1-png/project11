@@ -19,6 +19,8 @@ import { StockInView } from "@/components/stock-in-view";
 import { ProductIssuesView } from "@/components/product-issues-view";
 import { HistoryView } from "@/components/history-view";
 import { DashboardCharts } from "@/components/dashboard-charts";
+import { DashboardPerformancePanel } from "@/components/dashboard-performance";
+import { HeaderDateTime } from "@/components/header-date-time";
 import { ReportsView } from "@/components/reports-view";
 import { StaffAccountsView } from "@/components/staff-accounts-view";
 import { Button } from "@/components/ui/button";
@@ -111,11 +113,7 @@ function formatDate(value: string, withTime = true) {
   return new Intl.DateTimeFormat("en-PH", { month: "short", day: "numeric", ...(withTime ? { hour: "numeric", minute: "2-digit" } : {}) }).format(new Date(value));
 }
 
-function peso(value: number) {
-  return new Intl.NumberFormat("en-PH", { style: "currency", currency: "PHP" }).format(value);
-}
-
-export function InventoryApp({ currentUser, users, dataError, usersError }: { currentUser: CurrentUser; users: UserProfile[]; dataError: string | null; usersError: string | null }) {
+export function InventoryApp({ currentUser, users, dataError, usersError, greeting }: { currentUser: CurrentUser; users: UserProfile[]; dataError: string | null; usersError: string | null; greeting: string }) {
   const [view, setView] = useState<View>("dashboard");
   const [mobileNav, setMobileNav] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -233,7 +231,7 @@ export function InventoryApp({ currentUser, users, dataError, usersError }: { cu
     setView("inventory");
   }
 
-  const pageTitle = view === "dashboard" ? `Good morning, ${currentUser.fullName.split(" ")[0]}` : view === "sales-review" && currentUser.role === "cashier" ? "My Daily Sales" : VIEW_TITLES[view];
+  const pageTitle = view === "dashboard" ? `${greeting}, ${currentUser.fullName.split(" ")[0]}` : view === "sales-review" && currentUser.role === "cashier" ? "My Daily Sales" : VIEW_TITLES[view];
   return (
     <div className="min-h-[100dvh] bg-[var(--background)]">
       <Sidebar currentUser={currentUser} view={view} open={mobileNav} onClose={() => setMobileNav(false)} onNavigate={(next) => { navigate(next); setMobileNav(false); }} />
@@ -243,6 +241,7 @@ export function InventoryApp({ currentUser, users, dataError, usersError }: { cu
           <button className="grid size-11 place-items-center rounded-xl hover:bg-[var(--muted)] lg:hidden" onClick={() => setMobileNav(true)} aria-label="Open navigation"><List size={22} /></button>
           <div className="hidden items-center gap-2 text-sm text-[var(--muted-foreground)] lg:flex"><span>South Emerald</span><CaretRight size={14} /><span className="font-semibold text-[var(--foreground)]">{view === "sales-review" && currentUser.role === "cashier" ? "My Daily Sales" : VIEW_TITLES[view]}</span></div>
           <div className="ml-auto flex items-center gap-2">
+            <HeaderDateTime />
             <div className="relative" ref={notificationRef}>
               <button
                 ref={notificationButtonRef}
@@ -399,41 +398,29 @@ function Dashboard({ role, canReceive, onNavigate }: { role: CurrentUser["role"]
   const low = products.filter((p) => getStockStatus(p) === "Low Stock");
   const out = products.filter((p) => getStockStatus(p) === "Out of Stock");
   const totalUnits = products.reduce((sum, p) => sum + p.stock, 0);
-  const value = products.reduce((sum, p) => sum + p.stock * p.price, 0);
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-  const todayActivity = transactions.filter((transaction) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(transaction.createdAt)) === today);
-  const receivedToday = todayActivity.filter((transaction) => transaction.type === "Stock In").reduce((sum, transaction) => sum + transaction.quantity, 0);
-  const releasedToday = todayActivity.filter((transaction) => transaction.type === "Stock Out").reduce((sum, transaction) => sum + transaction.quantity, 0);
-  const managementMetrics = [
-    { label: "Products", value: products.length.toLocaleString("en-PH"), note: "active catalog items", icon: Package },
-    { label: "Units on hand", value: totalUnits.toLocaleString("en-PH"), note: "available across all products", icon: Storefront },
-    { label: "Retail inventory value", value: peso(value), note: "on-hand quantity × selling price", icon: ChartBar },
-    { label: "Needs attention", value: (low.length + out.length).toLocaleString("en-PH"), note: `${out.length} out · ${low.length} low`, icon: Warning },
-  ];
-  const inventoryMetrics = [
-    { label: "Products", value: products.length.toLocaleString("en-PH"), note: "active catalog items", icon: Package },
-    { label: "Units on hand", value: totalUnits.toLocaleString("en-PH"), note: "available across all products", icon: Storefront },
-    { label: "Units received today", value: receivedToday.toLocaleString("en-PH"), note: "recorded stock receipts", icon: ArrowDown },
-    { label: "Needs attention", value: (low.length + out.length).toLocaleString("en-PH"), note: `${out.length} out · ${low.length} low`, icon: Warning },
-  ];
-  const cashierReceiptsToday = groupActivityByReceipt(todayActivity.filter((transaction) => transaction.type === "Stock Out")).length;
-  const cashierMetrics = [
-    { label: "Available products", value: products.filter((product) => product.sellableStock > 0).length.toLocaleString("en-PH"), note: "ready to add to a sale", icon: Package },
-    { label: "Items sold today", value: releasedToday.toLocaleString("en-PH"), note: "from your recorded sales", icon: ShoppingCart },
-    { label: "Receipts today", value: cashierReceiptsToday.toLocaleString("en-PH"), note: "sales you completed", icon: ClockCounterClockwise },
-    { label: "Needs attention", value: (low.length + out.length).toLocaleString("en-PH"), note: "check availability before selling", icon: Warning },
-  ];
-  const metrics = role === "cashier" ? cashierMetrics : role === "inventory_staff" ? inventoryMetrics : managementMetrics;
+  const sellableUnits = products.reduce((sum, product) => sum + product.sellableStock, 0);
+  const metrics = role === "cashier"
+    ? [
+        { label: "Available products", value: products.filter((product) => product.sellableStock > 0).length.toLocaleString("en-PH"), note: "ready to add to a sale", icon: Package },
+        { label: "Sellable units", value: sellableUnits.toLocaleString("en-PH"), note: "available for checkout", icon: Storefront },
+        { label: "Needs attention", value: (low.length + out.length).toLocaleString("en-PH"), note: "check availability before selling", icon: Warning },
+      ]
+    : [
+        { label: "Products", value: products.length.toLocaleString("en-PH"), note: "active catalog items", icon: Package },
+        { label: "Units on hand", value: totalUnits.toLocaleString("en-PH"), note: "available across all products", icon: Storefront },
+        { label: "Needs attention", value: (low.length + out.length).toLocaleString("en-PH"), note: `${out.length} out · ${low.length} low`, icon: Warning },
+      ];
   return <div className="dashboard-reveal grid gap-5">
     <section aria-label="Inventory summary" className="panel overflow-hidden">
-      <div className="grid sm:grid-cols-2 xl:grid-cols-4">
-        {metrics.map((metric, index) => { const Icon = metric.icon; const alert = index === 3 && low.length + out.length > 0; return <div key={metric.label} className={cn("p-5 sm:p-6", index > 0 && "border-t border-[var(--border)] sm:border-t-0", index % 2 === 1 && "sm:border-l", index > 1 && "sm:border-t xl:border-t-0", index > 0 && "xl:border-l", alert && "bg-amber-50/45")}><div className="flex items-center justify-between gap-4"><span className="text-xs font-semibold text-[var(--muted-foreground)]">{metric.label}</span><Icon size={19} className={alert ? "text-amber-700" : "text-[var(--accent)]"} aria-hidden="true" /></div><p className="mt-4 text-2xl font-bold tracking-[-0.03em] sm:text-3xl">{metric.value}</p><p className="mt-1 text-xs text-[var(--muted-foreground)]">{metric.note}</p></div>; })}
+      <div className="border-b border-[var(--border)] px-5 py-4 sm:px-6"><h2 className="font-bold">Current inventory</h2><p className="mt-1 text-xs text-[var(--muted-foreground)]">Live stock levels, independent of the performance period</p></div>
+      <div className="grid sm:grid-cols-3">
+        {metrics.map((metric, index) => { const Icon = metric.icon; const alert = metric.label === "Needs attention" && low.length + out.length > 0; return <div key={metric.label} className={cn("p-5 sm:p-6", index > 0 && "border-t border-[var(--border)] sm:border-l sm:border-t-0", alert && "bg-amber-50/45")}><div className="flex items-center justify-between gap-4"><span className="text-xs font-semibold text-[var(--muted-foreground)]">{metric.label}</span><Icon size={19} className={alert ? "text-amber-700" : "text-[var(--accent)]"} aria-hidden="true" /></div><p className="mt-4 text-2xl font-bold tracking-[-0.03em] sm:text-3xl">{metric.value}</p><p className="mt-1 text-xs text-[var(--muted-foreground)]">{metric.note}</p></div>; })}
       </div>
     </section>
 
     <section className="grid gap-5 xl:grid-cols-[minmax(0,1.45fr)_minmax(300px,.55fr)]">
-      <div className="panel p-5 sm:p-6"><div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><div><h2 className="font-bold">Stock movement</h2><p className="mt-1 text-xs text-[var(--muted-foreground)]">Last 7 days, based on the latest 100 activity records</p></div><div className="flex gap-4 text-xs"><span><strong className="text-[var(--foreground)]">+{receivedToday}</strong> <span className="text-[var(--muted-foreground)]">received today</span></span><span><strong className="text-[var(--foreground)]">−{releasedToday}</strong> <span className="text-[var(--muted-foreground)]">sold today</span></span></div></div><DashboardCharts products={products} transactions={transactions} variant="movement" /></div>
-      <div className="panel p-5 sm:p-6"><div><h2 className="font-bold">Inventory health</h2><p className="mt-1 text-xs text-[var(--muted-foreground)]">Products grouped by replenishment status</p></div><div className="mt-5"><DashboardCharts products={products} transactions={transactions} variant="health" /></div><div className="mt-6 border-t border-[var(--border)] pt-5"><p className="text-xs font-semibold text-[var(--muted-foreground)]">Common tasks</p><div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-1"><Button onClick={() => onNavigate("sales")}><Scan />Open sales</Button>{canReceive && <Button variant="secondary" onClick={() => onNavigate("stock-in")}><ArrowDown />Receive stock</Button>}</div></div></div>
+      <DashboardPerformancePanel role={role} />
+      <div className="panel p-5 sm:p-6"><div><h2 className="font-bold">Inventory health</h2><p className="mt-1 text-xs text-[var(--muted-foreground)]">Products grouped by replenishment status</p></div><div className="mt-5"><DashboardCharts products={products} variant="health" /></div><div className="mt-6 border-t border-[var(--border)] pt-5"><p className="text-xs font-semibold text-[var(--muted-foreground)]">Common tasks</p><div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-1"><Button onClick={() => onNavigate("sales")}><Scan />Open sales</Button>{canReceive && <Button variant="secondary" onClick={() => onNavigate("stock-in")}><ArrowDown />Receive stock</Button>}</div></div></div>
     </section>
 
     <section className="grid gap-5 xl:grid-cols-[minmax(320px,.55fr)_minmax(0,1.45fr)]">
