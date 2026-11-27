@@ -30,7 +30,7 @@ import { getStockStatus, type UserProfile } from "@/lib/types";
 import { groupActivityByReceipt, type ReceiptActivity } from "@/lib/activity-groups";
 import { getStockAlerts, type StockAlert } from "@/lib/stock-alerts";
 import { formatQuantity, pluralizeUnit } from "@/lib/units";
-import { formatRole, hasPermission, type Permission } from "@/lib/auth/permissions";
+import { canViewReports, formatRole, hasPermission, type Permission } from "@/lib/auth/permissions";
 import { canViewDiagnostics } from "@/lib/diagnostics-core";
 import type { CurrentUser } from "@/lib/auth/current-user";
 import { APP_SHORT_NAME } from "@/lib/ui-copy";
@@ -370,6 +370,7 @@ function Sidebar({ currentUser, view, open, onClose, onNavigate }: { currentUser
   const visibleGroups = NAV_GROUPS.map((group) => ({
     ...group,
     items: group.items.filter((item) => {
+      if (item.id === "reports") return canViewReports(currentUser.role);
       const permission = VIEW_PERMISSIONS[item.id];
       return !permission || hasPermission(currentUser.role, permission) || (item.id === "sales-review" && hasPermission(currentUser.role, "sales:remit"));
     }),

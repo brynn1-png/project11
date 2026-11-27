@@ -36,14 +36,22 @@ const ROLE_PERMISSIONS: Record<AppRole, ReadonlySet<Permission>> = {
   ]),
   inventory_staff: new Set([
     "dashboard:view", "products:view", "stock:receive",
-    "sales:record", "issues:report", "transactions:view_own", "transactions:view_all",
-    "reports:view_sales_own", "reports:view_inventory",
+    "issues:report", "transactions:view_own", "transactions:view_all", "reports:view_inventory",
   ]),
   cashier: new Set(["dashboard:view", "products:view", "sales:record", "sales:remit", "issues:report", "transactions:view_own", "reports:view_sales_own"]),
 };
 
 export function hasPermission(role: AppRole, permission: Permission) {
   return ROLE_PERMISSIONS[role].has(permission);
+}
+
+export function canViewReports(role: AppRole) {
+  return hasPermission(role, "reports:view_sales_own") || hasPermission(role, "reports:view_inventory");
+}
+
+export function getDashboardPerformanceScope(role: AppRole): "store" | "inventory" | "own_sales" {
+  if (role === "inventory_staff") return "inventory";
+  return role === "cashier" ? "own_sales" : "store";
 }
 
 export function formatRole(role: AppRole) {

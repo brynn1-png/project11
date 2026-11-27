@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { getDashboardRange, type DashboardPerformance, type DashboardPeriod } from "@/lib/dashboard-period";
+import { getDashboardPerformanceScope } from "@/lib/auth/permissions";
 import type { CurrentUser } from "@/lib/auth/current-user";
 
 const PERIODS: Array<{ value: DashboardPeriod; label: string }> = [
@@ -81,18 +82,23 @@ export function DashboardPerformancePanel({ role }: { role: CurrentUser["role"] 
   const customDays = (Date.parse(`${customEnd}T00:00:00Z`) - Date.parse(`${customStart}T00:00:00Z`)) / 86_400_000;
   const customInvalid = !customStart || !customEnd || customStart > customEnd || customEnd > todayRange.endDate || customDays > 365;
   const rangeLabel = formatRange(range.startDate, range.endDate);
-  const management = role === "administrator" || role === "manager";
+  const performanceScope = getDashboardPerformanceScope(role);
   const metrics = performance
-    ? role === "cashier"
+    ? performanceScope === "own_sales"
       ? [
           { label: "My sales", value: peso(performance.salesTotal) },
           { label: "My receipts", value: performance.receiptCount.toLocaleString("en-PH") },
           { label: "Items sold", value: performance.itemsSold.toLocaleString("en-PH") },
         ]
-      : [
-          { label: management ? "Sales" : "My sales", value: peso(performance.salesTotal) },
-          { label: management ? "Receipts" : "My receipts", value: performance.receiptCount.toLocaleString("en-PH") },
-          { label: management ? "Items sold" : "My items sold", value: performance.itemsSold.toLocaleString("en-PH") },
+      : performanceScope === "inventory"
+        ? [
+          { label: "Units received", value: performance.unitsReceived.toLocaleString("en-PH") },
+          { label: "Units released", value: performance.unitsReleased.toLocaleString("en-PH") },
+        ]
+        : [
+          { label: "Sales", value: peso(performance.salesTotal) },
+          { label: "Receipts", value: performance.receiptCount.toLocaleString("en-PH") },
+          { label: "Items sold", value: performance.itemsSold.toLocaleString("en-PH") },
           { label: "Units received", value: performance.unitsReceived.toLocaleString("en-PH") },
           { label: "Units released", value: performance.unitsReleased.toLocaleString("en-PH") },
         ]
@@ -137,10 +143,10 @@ export function DashboardPerformancePanel({ role }: { role: CurrentUser["role"] 
       {error && <div className="p-5 pb-0 sm:px-6"><Alert variant="destructive"><WarningCircle /><AlertTitle>Performance unavailable</AlertTitle><AlertDescription>{error}</AlertDescription></Alert></div>}
 
       {loading && !performance ? (
-        <div aria-label="Loading dashboard performance"><div className="grid border-b border-[var(--border)] sm:grid-cols-3 xl:grid-cols-5">{Array.from({ length: role === "cashier" ? 3 : 5 }, (_, index) => <div key={index} className="p-4 sm:p-5"><Skeleton className="h-3 w-20" /><Skeleton className="mt-3 h-7 w-28" /></div>)}</div><div className="p-5 sm:p-6"><Skeleton className="h-[260px] w-full rounded-xl" /></div></div>
+        <div aria-label="Loading dashboard performance"><div className={cn("grid border-b border-[var(--border)]", performanceScope === "inventory" ? "sm:grid-cols-2" : "sm:grid-cols-3 xl:grid-cols-5")}>{Array.from({ length: performanceScope === "inventory" ? 2 : performanceScope === "own_sales" ? 3 : 5 }, (_, index) => <div key={index} className="p-4 sm:p-5"><Skeleton className="h-3 w-20" /><Skeleton className="mt-3 h-7 w-28" /></div>)}</div><div className="p-5 sm:p-6"><Skeleton className="h-[260px] w-full rounded-xl" /></div></div>
       ) : performance ? (
         <>
-          <div className={cn("grid border-b border-[var(--border)] sm:grid-cols-3", role !== "cashier" && "xl:grid-cols-5")} aria-live="polite">
+          <div className={cn("grid border-b border-[var(--border)]", performanceScope === "inventory" ? "sm:grid-cols-2" : "sm:grid-cols-3", performanceScope === "store" && "xl:grid-cols-5")} aria-live="polite">
             {metrics.map((metric, index) => <div key={metric.label} className={cn("p-4 sm:p-5", index > 0 && "border-t border-[var(--border)] sm:border-l sm:border-t-0")}><p className="text-xs font-semibold text-[var(--muted-foreground)]">{metric.label}</p><p className="mt-1 text-xl font-bold tracking-[-0.02em]">{metric.value}</p></div>)}
           </div>
           <div className={cn("p-5 transition-opacity sm:p-6", loading && "opacity-55")} aria-busy={loading}>

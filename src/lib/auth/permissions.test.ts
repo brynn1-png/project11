@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatRole, hasPermission } from "@/lib/auth/permissions";
+import { canViewReports, formatRole, getDashboardPerformanceScope, hasPermission } from "@/lib/auth/permissions";
 
 describe("role permissions", () => {
   it("allows administrators to manage users", () => {
@@ -23,8 +23,28 @@ describe("role permissions", () => {
     expect(hasPermission("manager", "reports:view_sales_all")).toBe(true);
     expect(hasPermission("inventory_staff", "reports:view_sales_all")).toBe(false);
     expect(hasPermission("cashier", "reports:view_sales_all")).toBe(false);
-    expect(hasPermission("inventory_staff", "reports:view_sales_own")).toBe(true);
+    expect(hasPermission("inventory_staff", "reports:view_sales_own")).toBe(false);
     expect(hasPermission("cashier", "reports:view_sales_own")).toBe(true);
+  });
+
+  it("separates checkout from inventory operations", () => {
+    expect(hasPermission("cashier", "sales:record")).toBe(true);
+    expect(hasPermission("cashier", "stock:receive")).toBe(false);
+    expect(hasPermission("inventory_staff", "sales:record")).toBe(false);
+    expect(hasPermission("inventory_staff", "stock:receive")).toBe(true);
+  });
+
+  it("keeps inventory reports available without exposing sales reports", () => {
+    expect(canViewReports("inventory_staff")).toBe(true);
+    expect(hasPermission("inventory_staff", "reports:view_inventory")).toBe(true);
+    expect(hasPermission("inventory_staff", "reports:view_sales_own")).toBe(false);
+  });
+
+  it("uses role-appropriate dashboard performance scopes", () => {
+    expect(getDashboardPerformanceScope("administrator")).toBe("store");
+    expect(getDashboardPerformanceScope("manager")).toBe("store");
+    expect(getDashboardPerformanceScope("inventory_staff")).toBe("inventory");
+    expect(getDashboardPerformanceScope("cashier")).toBe("own_sales");
   });
 
   it("keeps inventory reports away from cashiers", () => {
