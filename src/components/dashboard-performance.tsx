@@ -149,10 +149,10 @@ export function DashboardPerformancePanel({ role }: { role: CurrentUser["role"] 
           <div className={cn("grid border-b border-[var(--border)]", performanceScope === "inventory" ? "sm:grid-cols-2" : "sm:grid-cols-3", performanceScope === "store" && "xl:grid-cols-5")} aria-live="polite">
             {metrics.map((metric, index) => <div key={metric.label} className={cn("p-4 sm:p-5", index > 0 && "border-t border-[var(--border)] sm:border-l sm:border-t-0")}><p className="text-xs font-semibold text-[var(--muted-foreground)]">{metric.label}</p><p className="mt-1 text-xl font-bold tracking-[-0.02em]">{metric.value}</p></div>)}
           </div>
-          <div className={cn("p-5 transition-opacity sm:p-6", loading && "opacity-55")} aria-busy={loading}>
+          {performanceScope !== "own_sales" && <div className={cn("p-5 transition-opacity sm:p-6", loading && "opacity-55")} aria-busy={loading}>
             <div className="mb-4 flex flex-wrap items-end justify-between gap-3"><div><h3 className="font-bold">Stock movement</h3><p className="mt-1 text-xs text-[var(--muted-foreground)]">Aggregated from complete inventory and sales records</p></div><div className="flex gap-4 text-xs"><span><strong className="text-[var(--foreground)]">+{performance.unitsReceived}</strong> <span className="text-[var(--muted-foreground)]">received</span></span><span><strong className="text-[var(--foreground)]">−{performance.unitsReleased}</strong> <span className="text-[var(--muted-foreground)]">released</span></span></div></div>
             <DashboardCharts variant="movement" points={performance.points} bucket={range.bucket} rangeLabel={rangeLabel} />
-          </div>
+          </div>}
         </>
       ) : null}
     </section>
