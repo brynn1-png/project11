@@ -10,8 +10,10 @@ import { createClient } from "@/lib/supabase/server";
 import { consumeRateLimit, databaseRateLimitMessage, rateLimitMessage } from "@/lib/security/rate-limit";
 import {
   staffAccountSchema,
+  staffAccountRemovalSchema,
   staffAccountUpdateSchema,
   type StaffAccountInput,
+  type StaffAccountRemovalInput,
   type StaffAccountUpdateInput,
 } from "@/lib/validation/auth";
 
@@ -23,6 +25,11 @@ const GUARD_MESSAGES = [
   "That staff account was not found.",
   "That account is no longer new.",
   "Remit this cashier's open-day sales before changing their role or status.",
+  "You cannot remove your own account.",
+  "That staff account is already archived.",
+  "Deactivate the staff account before removing it.",
+  "Enter the employee email address exactly to confirm removal.",
+  "Archived staff accounts cannot be reactivated or changed.",
 ];
 
 function errorMessage(error: { message: string }, fallback: string) {
@@ -130,4 +137,50 @@ export async function updateStaffAccount(
 
   revalidatePath("/");
   return { ok: true };
+}
+
+type StaffRemovalDecision = { action: "archive" | "delete"; full_name: string; email: string };
+
+export async function removeInactiveStaffAccount(input: StaffAccountRemovalInput) {
+  const user = await getCurrentUser();
+  if (!user || !hasPermission(user.role, "users:manage")) return { ok: false as const, message: ACCESS_DENIED };
+  const parsed = staffAccountRemovalSchema.safeParse(input);
+  if (!parsed.success) return { ok: false as const, message: parsed.error.issues[0]?.message ?? "Review the account removal." };
+  if (!isSupabaseAdminConfigured()) return { ok: false as const, message: "Account removal is not configured. Add SUPABASE_SERVICE_ROLE_KEY, then try again." };
+
+  const limit = await consumeRateLimit("staff_write");
+  if (!limit.allowed) return { ok: false as const, message: rateLimitMessage(limit) };
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("prepare_staff_account_removal", {
+    p_profile_id: parsed.data.profileId,
+    p_confirmation_email: parsed.data.confirmationEmail,
+  });
+  if (error) {
+    await logFailure({ source: "server_action", operation: "prepareStaffAccountRemoval", error, actorId: user.id });
+    return { ok: false as const, message: errorMessage(error, "The staff account could not be removed.") };
+  }
+  const decision = (Array.isArray(data) ? data[0] : data) as StaffRemovalDecision | null;
+  if (!decision) return { ok: false as const, message: "The database did not return an account-removal decision." };
+  if (decision.action === "archive") {
+    revalidatePath("/");
+    return { ok: true as const, action: "archived" as const, fullName: decision.full_name };
+  }
+
+  const admin = createAdminClient();
+  const { error: deleteError } = await admin.auth.admin.deleteUser(parsed.data.profileId);
+  if (deleteError) {
+    await logFailure({ source: "server_action", operation: "deleteStaffAccount", error: deleteError, actorId: user.id });
+    return { ok: false as const, message: "The unused account could not be permanently deleted. It remains inactive." };
+  }
+  const { error: auditError } = await admin.from("audit_logs").insert({
+    actor_id: user.id,
+    action: "staff.deleted",
+    entity_type: "profile",
+    entity_id: parsed.data.profileId,
+    details: { email: decision.email, full_name: decision.full_name },
+  });
+  if (auditError) await logFailure({ source: "server_action", operation: "auditDeletedStaffAccount", error: auditError, actorId: user.id });
+  revalidatePath("/");
+  return { ok: true as const, action: "deleted" as const, fullName: decision.full_name };
 }

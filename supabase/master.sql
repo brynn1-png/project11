@@ -13,7 +13,7 @@
 --   Use the ordered migrations for upgrades to an existing database.
 --   Development seed and reset scripts are intentionally excluded.
 --
--- Source migrations (31):
+-- Source migrations (33):
 --   20260915000100_initial_production_schema.sql  sha256:3393480cec6722a317eac49cf501225e7c691f22569050cf4506ced1c34b539a
 --   20260915000200_inventory_read_models.sql  sha256:86bb09e0d3da6b8e6d8479be6808637649d2f3bb9ff97a51d83a15906e0a7af2
 --   20260915000300_sales_workflow.sql  sha256:5f439ccb85b7bc949e47a7e1503313de0165b3ee683a8206d9fabe4d547b5963
@@ -45,6 +45,8 @@
 --   20261128000300_inventory_units.sql  sha256:e6780229101a251047e923f6fb13d28e7020ac345e7f833d7ba3fa52f01a6229
 --   20261128000400_package_unit_conversion.sql  sha256:7758c23c0e36581ad0f3efcc4eab304417542c895959dfea7d2925cea2f2c22d
 --   20261128000500_manual_stock_removal.sql  sha256:36695bab1c1043a305fb1aaade0a3ea31ade7c6a1a2cb847656c58b97c08bcbc
+--   20261128000600_staff_account_removal.sql  sha256:744b16b93c93590a9152c452287f4ee387361bce3188e7b053f9c00915c19923
+--   20261128000700_cashier_only_sales.sql  sha256:eee51c611d557799e4b6b27ef1208b9a200616823bdb9df82a8bb1a8bbb6a702
 
 begin;
 
@@ -5613,6 +5615,151 @@ $$;
 
 revoke execute on function public.get_inventory_activity(integer) from public, anon;
 grant execute on function public.get_inventory_activity(integer) to authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ============================================================================
+-- Migration: 20261128000600_staff_account_removal.sql
+-- ============================================================================
+
+alter table public.profiles
+add column archived_at timestamptz,
+add column archived_by uuid references public.profiles (id) on delete set null;
+
+create function public.prevent_archived_staff_changes()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if old.archived_at is not null
+    and (new.role is distinct from old.role or new.status is distinct from old.status) then
+    raise exception 'Archived staff accounts cannot be reactivated or changed.' using errcode = '55000';
+  end if;
+  return new;
+end;
+$$;
+
+create trigger profiles_prevent_archived_changes
+before update of role, status on public.profiles
+for each row execute function public.prevent_archived_staff_changes();
+
+create function public.prepare_staff_account_removal(
+  p_profile_id uuid,
+  p_confirmation_email text
+)
+returns table (action text, full_name text, email text)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_actor uuid := (select auth.uid());
+  v_target public.profiles%rowtype;
+  v_has_history boolean;
+begin
+  if not public.has_role(array['administrator'::public.app_role]) then
+    raise exception 'Administrator access is required to remove staff accounts.' using errcode = '42501';
+  end if;
+  perform public.enforce_endpoint_rate_limit('staff_write');
+  if p_profile_id = v_actor then
+    raise exception 'You cannot remove your own account.' using errcode = '22023';
+  end if;
+
+  select profile.* into v_target
+  from public.profiles profile
+  where profile.id = p_profile_id
+  for update;
+  if v_target.id is null then
+    raise exception 'That staff account was not found.' using errcode = 'P0002';
+  end if;
+  if v_target.archived_at is not null then
+    raise exception 'That staff account is already archived.' using errcode = '55000';
+  end if;
+  if v_target.status <> 'inactive'::public.account_status then
+    raise exception 'Deactivate the staff account before removing it.' using errcode = '55000';
+  end if;
+  if lower(trim(coalesce(p_confirmation_email, ''))) <> lower(v_target.email) then
+    raise exception 'Enter the employee email address exactly to confirm removal.' using errcode = '22023';
+  end if;
+
+  v_has_history :=
+    exists (select 1 from public.products where created_by = p_profile_id or archived_by = p_profile_id)
+    or exists (select 1 from public.inventory_batches where created_by = p_profile_id)
+    or exists (select 1 from public.sales where recorded_by = p_profile_id)
+    or exists (select 1 from public.inventory_adjustments where performed_by = p_profile_id)
+    or exists (select 1 from public.business_days where opened_by = p_profile_id or submitted_by = p_profile_id or verified_by = p_profile_id)
+    or exists (select 1 from public.sales_returns where requested_by = p_profile_id or reviewed_by = p_profile_id)
+    or exists (select 1 from public.product_barcodes where created_by = p_profile_id)
+    or exists (select 1 from public.cashier_remittances where cashier_id = p_profile_id)
+    or exists (select 1 from public.product_issue_reports where reported_by = p_profile_id or resolved_by = p_profile_id)
+    or exists (select 1 from public.failure_logs where actor_id = p_profile_id)
+    or exists (select 1 from public.inventory_units where created_by = p_profile_id)
+    or exists (select 1 from public.audit_logs where actor_id = p_profile_id)
+    or exists (select 1 from public.profiles where archived_by = p_profile_id);
+
+  if v_has_history then
+    update public.profiles
+    set archived_at = now(), archived_by = v_actor
+    where id = p_profile_id;
+
+    insert into public.audit_logs (actor_id, action, entity_type, entity_id, details)
+    values (
+      v_actor, 'staff.archived', 'profile', p_profile_id::text,
+      jsonb_build_object('email', v_target.email, 'full_name', v_target.full_name, 'role', v_target.role)
+    );
+    return query select 'archive'::text, v_target.full_name, v_target.email;
+    return;
+  end if;
+
+  return query select 'delete'::text, v_target.full_name, v_target.email;
+end;
+$$;
+
+revoke execute on function public.prepare_staff_account_removal(uuid, text) from public, anon;
+grant execute on function public.prepare_staff_account_removal(uuid, text) to authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ============================================================================
+-- Migration: 20261128000700_cashier_only_sales.sql
+-- ============================================================================
+
+create or replace function public.enforce_checkout_role()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not public.has_role(array['cashier'::public.app_role]) then
+    raise exception 'Cashier access is required.' using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+
+create or replace function public.enforce_return_request_role()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not public.has_role(array['cashier'::public.app_role]) then
+    raise exception 'Return-request access is required.' using errcode = '42501';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists sales_returns_checkout_role on public.sales_returns;
+drop trigger if exists sales_returns_request_role on public.sales_returns;
+create trigger sales_returns_request_role
+before insert on public.sales_returns
+for each row execute function public.enforce_return_request_role();
+
+revoke execute on function public.enforce_return_request_role() from public, anon, authenticated;
 
 notify pgrst, 'reload schema';
 

@@ -42,6 +42,7 @@ export type UserProfile = {
   email: string;
   role: import("@/lib/auth/permissions").AppRole;
   status: "active" | "inactive";
+  archivedAt?: string;
 };
 
 export function getStockStatus(product: Product): StockStatus {

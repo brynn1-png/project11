@@ -95,7 +95,7 @@ type PendingReturnRow = { id: string; business_day_id: string; return_number: nu
 
 export async function findSaleForReturn(saleNumber: number): Promise<{ ok: true; items: ReturnableSaleItem[] } | { ok: false; message: string }> {
   const user = await getCurrentUser();
-  if (!user || !hasPermission(user.role, "sales:record")) return { ok: false, message: "Your account is not allowed to process returns." };
+  if (!user || !hasPermission(user.role, "returns:request")) return { ok: false, message: "Your account is not allowed to process returns." };
   if (!Number.isSafeInteger(saleNumber) || saleNumber < 1) return { ok: false, message: "Enter a valid sale number." };
   const limit = await consumeRateLimit("sales_read");
   if (!limit.allowed) return { ok: false, message: rateLimitMessage(limit) };
@@ -126,7 +126,7 @@ export type RecentSaleSummary = {
 
 export async function listRecentSales(): Promise<{ ok: true; sales: RecentSaleSummary[] } | { ok: false; message: string }> {
   const user = await getCurrentUser();
-  if (!user || !hasPermission(user.role, "sales:record")) {
+  if (!user || !hasPermission(user.role, "returns:request")) {
     return { ok: false, message: "Your account is not allowed to view sales for returns." };
   }
   const limit = await consumeRateLimit("sales_read");
@@ -174,7 +174,7 @@ const returnRequestSchema = z.object({
 
 export async function requestSaleReturn(input: z.infer<typeof returnRequestSchema>): Promise<{ ok: true; returnNumber: string } | { ok: false; message: string }> {
   const user = await getCurrentUser();
-  if (!user || !hasPermission(user.role, "sales:record")) return { ok: false, message: "Your account is not allowed to process returns." };
+  if (!user || !hasPermission(user.role, "returns:request")) return { ok: false, message: "Your account is not allowed to process returns." };
   const parsed = returnRequestSchema.safeParse(input);
   if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Review the return request." };
   const supabase = await createClient();

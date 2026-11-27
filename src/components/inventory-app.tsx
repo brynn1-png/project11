@@ -87,7 +87,7 @@ const VIEW_PERMISSIONS: Partial<Record<View, Permission>> = {
   "stock-in": "stock:receive",
   issues: "issues:report",
   sales: "sales:record",
-  returns: "sales:record",
+  returns: "returns:request",
   inventory: "products:view",
   transactions: "transactions:view_own",
   "sales-review": "sales:verify",
@@ -319,7 +319,7 @@ export function InventoryApp({ currentUser, users, dataError, usersError, greeti
           {dataError && <div role="alert" className={cn("mb-6 rounded-2xl border p-4 text-sm font-medium", dataSource === "cached" ? "border-amber-200 bg-amber-50 text-amber-900" : "border-red-200 bg-red-50 text-red-800")}>{dataSource === "cached" ? "Live inventory is unavailable. You can search the last synchronized catalog, but sales cannot be confirmed until the connection returns." : dataError}</div>}
 
           <div key={view === "stock-in" ? `${view}:${receivingProductId ?? "none"}` : view} className="view-enter">
-            {view === "dashboard" && <Dashboard role={currentUser.role} canReceive={hasPermission(currentUser.role, "stock:receive")} onNavigate={navigate} />}
+            {view === "dashboard" && <Dashboard role={currentUser.role} canReceive={hasPermission(currentUser.role, "stock:receive")} canRecordSales={hasPermission(currentUser.role, "sales:record")} onNavigate={navigate} />}
             {view === "products" && <ProductManagementView startCreating={startProductRegistration} canManage={hasPermission(currentUser.role, "products:manage")} canArchive={hasPermission(currentUser.role, "products:archive")} canPermanentlyDelete={hasPermission(currentUser.role, "products:delete")} canReceive={hasPermission(currentUser.role, "stock:receive")} notify={notify} onReceive={(productId) => { setReceivingProductId(productId); setView("stock-in"); }} />}
             {view === "sales" && <SalesView notify={notify} />}
             {view === "returns" && <ReturnsView notify={notify} />}
@@ -393,7 +393,7 @@ function Sidebar({ currentUser, view, open, onClose, onNavigate }: { currentUser
   </>;
 }
 
-function Dashboard({ role, canReceive, onNavigate }: { role: CurrentUser["role"]; canReceive: boolean; onNavigate: (view: View) => void }) {
+function Dashboard({ role, canReceive, canRecordSales, onNavigate }: { role: CurrentUser["role"]; canReceive: boolean; canRecordSales: boolean; onNavigate: (view: View) => void }) {
   const { products, transactions } = useInventory();
   const recentReceipts = groupActivityByReceipt(transactions).slice(0, 6);
   const low = products.filter((p) => getStockStatus(p) === "Low Stock");
@@ -421,7 +421,7 @@ function Dashboard({ role, canReceive, onNavigate }: { role: CurrentUser["role"]
 
     <section className="grid gap-5 xl:grid-cols-[minmax(0,1.45fr)_minmax(300px,.55fr)]">
       <DashboardPerformancePanel role={role} />
-      <div className="panel p-5 sm:p-6"><div><h2 className="font-bold">Inventory health</h2><p className="mt-1 text-xs text-[var(--muted-foreground)]">Products grouped by replenishment status</p></div><div className="mt-5"><DashboardCharts products={products} variant="health" /></div><div className="mt-6 border-t border-[var(--border)] pt-5"><p className="text-xs font-semibold text-[var(--muted-foreground)]">Common tasks</p><div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-1"><Button onClick={() => onNavigate("sales")}><Scan />Open sales</Button>{canReceive && <Button variant="secondary" onClick={() => onNavigate("stock-in")}><ArrowDown />Receive stock</Button>}</div></div></div>
+      <div className="panel p-5 sm:p-6"><div><h2 className="font-bold">Inventory health</h2><p className="mt-1 text-xs text-[var(--muted-foreground)]">Products grouped by replenishment status</p></div><div className="mt-5"><DashboardCharts products={products} variant="health" /></div><div className="mt-6 border-t border-[var(--border)] pt-5"><p className="text-xs font-semibold text-[var(--muted-foreground)]">Common tasks</p><div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-1">{canRecordSales && <Button onClick={() => onNavigate("sales")}><Scan />Open sales</Button>}{canReceive && <Button variant="secondary" onClick={() => onNavigate("stock-in")}><ArrowDown />Receive stock</Button>}</div></div></div>
     </section>
 
     <section className="grid gap-5 xl:grid-cols-[minmax(320px,.55fr)_minmax(0,1.45fr)]">

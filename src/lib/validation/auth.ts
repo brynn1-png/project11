@@ -27,3 +27,10 @@ export const staffAccountUpdateSchema = z.object({
 });
 
 export type StaffAccountUpdateInput = z.input<typeof staffAccountUpdateSchema>;
+
+export const staffAccountRemovalSchema = z.object({
+  profileId: z.uuid("Staff account identifier is invalid."),
+  confirmationEmail: z.string().trim().toLowerCase().pipe(z.email("Enter the employee's email address.")),
+});
+
+export type StaffAccountRemovalInput = z.input<typeof staffAccountRemovalSchema>;

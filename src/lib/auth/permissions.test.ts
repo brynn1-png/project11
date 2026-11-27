@@ -29,6 +29,11 @@ describe("role permissions", () => {
 
   it("separates checkout from inventory operations", () => {
     expect(hasPermission("cashier", "sales:record")).toBe(true);
+    expect(hasPermission("administrator", "sales:record")).toBe(false);
+    expect(hasPermission("manager", "sales:record")).toBe(false);
+    expect(hasPermission("administrator", "returns:request")).toBe(false);
+    expect(hasPermission("manager", "returns:request")).toBe(false);
+    expect(hasPermission("cashier", "returns:request")).toBe(true);
     expect(hasPermission("cashier", "stock:receive")).toBe(false);
     expect(hasPermission("inventory_staff", "sales:record")).toBe(false);
     expect(hasPermission("inventory_staff", "stock:receive")).toBe(true);

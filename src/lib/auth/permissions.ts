@@ -10,6 +10,7 @@ export type Permission =
   | "products:delete"
   | "stock:receive"
   | "sales:record"
+  | "returns:request"
   | "sales:remit"
   | "sales:verify"
   | "adjustments:manage"
@@ -26,19 +27,19 @@ export type Permission =
 const ROLE_PERMISSIONS: Record<AppRole, ReadonlySet<Permission>> = {
   administrator: new Set([
     "dashboard:view", "products:view", "products:manage", "products:archive", "products:delete",
-    "stock:receive", "sales:record", "sales:verify", "adjustments:manage", "issues:report", "issues:resolve", "transactions:view_own", "transactions:view_all",
+    "stock:receive", "sales:verify", "adjustments:manage", "issues:report", "issues:resolve", "transactions:view_own", "transactions:view_all",
     "reports:view_sales_own", "reports:view_sales_all", "reports:view_inventory", "reports:view_costs", "users:manage",
   ]),
   manager: new Set([
     "dashboard:view", "products:view", "products:manage", "products:archive",
-    "stock:receive", "sales:record", "sales:verify", "adjustments:manage", "issues:report", "issues:resolve", "transactions:view_own", "transactions:view_all",
+    "stock:receive", "sales:verify", "adjustments:manage", "issues:report", "issues:resolve", "transactions:view_own", "transactions:view_all",
     "reports:view_sales_own", "reports:view_sales_all", "reports:view_inventory", "reports:view_costs",
   ]),
   inventory_staff: new Set([
     "dashboard:view", "products:view", "stock:receive",
     "issues:report", "transactions:view_own", "transactions:view_all", "reports:view_inventory",
   ]),
-  cashier: new Set(["dashboard:view", "products:view", "sales:record", "sales:remit", "issues:report", "transactions:view_own", "reports:view_sales_own"]),
+  cashier: new Set(["dashboard:view", "products:view", "sales:record", "returns:request", "sales:remit", "issues:report", "transactions:view_own", "reports:view_sales_own"]),
 };
 
 export function hasPermission(role: AppRole, permission: Permission) {

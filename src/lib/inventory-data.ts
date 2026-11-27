@@ -46,6 +46,7 @@ type ProfileRow = {
   email: string;
   role: AppRole;
   status: "active" | "inactive";
+  archived_at: string | null;
 };
 
 export type InventorySnapshot = {
@@ -59,7 +60,7 @@ export type InventorySnapshot = {
 export async function getInventorySnapshot(role: AppRole): Promise<InventorySnapshot> {
   const supabase = await createClient();
   const profilesRequest = role === "administrator"
-    ? supabase.from("profiles").select("id, full_name, email, role, status").order("full_name")
+    ? supabase.from("profiles").select("id, full_name, email, role, status, archived_at").order("full_name")
     : Promise.resolve({ data: [], error: null });
 
   const [catalogResult, activityResult, profilesResult] = await Promise.all([
@@ -135,6 +136,7 @@ export async function getInventorySnapshot(role: AppRole): Promise<InventorySnap
         email: row.email,
         role: row.role,
         status: row.status,
+        archivedAt: row.archived_at ?? undefined,
       }));
 
   return {

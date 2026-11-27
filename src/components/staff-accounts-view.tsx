@@ -2,10 +2,11 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Package, Plus, UserMinus, UserPlus, Warning } from "@phosphor-icons/react";
-import { createStaffAccount, updateStaffAccount } from "@/app/staff/actions";
+import { Archive, Package, Plus, Trash, UserMinus, UserPlus, Warning } from "@phosphor-icons/react";
+import { createStaffAccount, removeInactiveStaffAccount, updateStaffAccount } from "@/app/staff/actions";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { APP_ROLES, formatRole, type AppRole } from "@/lib/auth/permissions";
 import type { UserProfile } from "@/lib/types";
@@ -52,11 +53,16 @@ export function StaffAccountsView({
   const [accountError, setAccountError] = useState("");
   const [draft, setDraft] = useState<AccountDraft | null>(null);
   const [draftError, setDraftError] = useState("");
+  const [accountMode, setAccountMode] = useState<"current" | "archived">("current");
+  const [removalTarget, setRemovalTarget] = useState<UserProfile | null>(null);
+  const [removalConfirmation, setRemovalConfirmation] = useState("");
+  const [removalError, setRemovalError] = useState("");
 
   const sorted = useMemo(
     () => [...users].sort((left, right) => Number(right.role === "administrator") - Number(left.role === "administrator") || left.fullName.localeCompare(right.fullName)),
     [users],
   );
+  const visibleUsers = useMemo(() => sorted.filter((user) => accountMode === "archived" ? Boolean(user.archivedAt) : !user.archivedAt), [accountMode, sorted]);
 
   function startAdding() {
     setAdding(true);
@@ -100,6 +106,23 @@ export function StaffAccountsView({
     setDraftError("");
   }
 
+  function closeRemoval() {
+    if (isPending) return;
+    setRemovalTarget(null); setRemovalConfirmation(""); setRemovalError("");
+  }
+
+  function removeAccount() {
+    if (!removalTarget || removalConfirmation.trim().toLowerCase() !== removalTarget.email.toLowerCase()) return;
+    setRemovalError("");
+    startTransition(async () => {
+      const result = await removeInactiveStaffAccount({ profileId: removalTarget.id, confirmationEmail: removalConfirmation });
+      if (!result.ok) { setRemovalError(result.message); return; }
+      notify(result.action === "deleted" ? `${result.fullName}'s unused account was permanently deleted.` : `${result.fullName}'s account was archived because it has operational history.`);
+      setRemovalTarget(null); setRemovalConfirmation(""); setRemovalError("");
+      router.refresh();
+    });
+  }
+
   return <div className="grid gap-5">
     <section className="panel p-5 sm:p-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -127,11 +150,12 @@ export function StaffAccountsView({
     </section>
 
     <section className="panel overflow-hidden">
-      {sorted.length > 0 ? <div className="overflow-x-auto">
+      <div className="flex flex-wrap gap-2 border-b border-[var(--border)] p-4 sm:px-5"><Button type="button" size="sm" variant={accountMode === "current" ? "default" : "ghost"} onClick={() => setAccountMode("current")}>Current accounts</Button><Button type="button" size="sm" variant={accountMode === "archived" ? "default" : "ghost"} onClick={() => setAccountMode("archived")}><Archive data-icon="inline-start" />Archived accounts</Button></div>
+      {visibleUsers.length > 0 ? <div className="overflow-x-auto">
         <table className="data-table min-w-[820px]">
           <thead><tr><th>User</th><th>Role</th><th>Status</th><th className="text-right">Access</th></tr></thead>
           <tbody>
-            {sorted.map((user) => {
+            {visibleUsers.map((user) => {
               const isSelf = user.id === currentUserId;
               const rowDraft = draft?.profileId === user.id ? draft : null;
               const draftRoleChanged = rowDraft ? rowDraft.role !== user.role : false;
@@ -148,7 +172,7 @@ export function StaffAccountsView({
                   </div>
                 </td>
                 <td>
-                  {canManage && !isSelf ? (
+                  {canManage && !isSelf && !user.archivedAt ? (
                     <select
                       className="select-field"
                       aria-label={`Role for ${user.fullName}`}
@@ -165,10 +189,11 @@ export function StaffAccountsView({
                   ) : formatRole(user.role)}
                 </td>
                 <td>
-                  <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${user.status === "active" ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-[#52605a]"}`}>{user.status === "active" ? "Active" : "Inactive"}</span>
+                  <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${user.archivedAt ? "bg-[var(--muted)] text-[var(--foreground)]" : user.status === "active" ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-[#52605a]"}`}>{user.archivedAt ? "Archived" : user.status === "active" ? "Active" : "Inactive"}</span>
                 </td>
                 <td className="text-right">
-                  {canManage && !isSelf && (
+                  {canManage && !isSelf && !user.archivedAt && (
+                    <div className="flex flex-wrap justify-end gap-1">
                     <Button
                       type="button"
                       variant="ghost"
@@ -180,7 +205,10 @@ export function StaffAccountsView({
                     >
                       {user.status === "active" ? <><UserMinus data-icon="inline-start" />Deactivate</> : <><UserPlus data-icon="inline-start" />Reactivate</>}
                     </Button>
+                    {user.status === "inactive" && !rowDraft && <Button type="button" variant="ghost" className="text-red-700" disabled={isPending} onClick={() => { setRemovalTarget(user); setRemovalConfirmation(""); setRemovalError(""); }}><Trash data-icon="inline-start" />Delete account</Button>}
+                    </div>
                   )}
+                  {user.archivedAt && <span className="text-xs text-[var(--muted-foreground)]">Preserved for historical records</span>}
                   {isSelf && <span className="text-xs text-[var(--muted-foreground)]">Your own account</span>}
                   {rowDraft && (draftRoleChanged || draftStatusChanged) && (
                     <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
@@ -195,7 +223,14 @@ export function StaffAccountsView({
             })}
           </tbody>
         </table>
-      </div> : <EmptyState title={usersError ? "Staff accounts unavailable" : "No staff accounts found"} text={usersError ?? "Accounts appear here once an employee signs in for the first time, or after you add one."} />}
+      </div> : <EmptyState title={usersError ? "Staff accounts unavailable" : accountMode === "archived" ? "No archived accounts" : "No current staff accounts"} text={usersError ?? (accountMode === "archived" ? "Accounts with operational history appear here after an administrator removes their access." : "Accounts appear here once an employee signs in for the first time, or after you add one.")} />}
     </section>
+    <Dialog open={removalTarget !== null} onOpenChange={(open) => { if (!open) closeRemoval(); }}>
+      {removalTarget && <DialogContent>
+        <DialogHeader><DialogTitle>Delete {removalTarget.fullName}?</DialogTitle><DialogDescription>If this inactive account has no operational history, it will be permanently deleted. If it has sales, stock, return, or audit history, it will be archived and hidden from current accounts instead.</DialogDescription></DialogHeader>
+        <div className="grid gap-3 py-2"><label className="field-label mb-0" htmlFor="staff-removal-confirmation">Enter {removalTarget.email} to confirm</label><Input id="staff-removal-confirmation" type="email" value={removalConfirmation} onChange={(event) => { setRemovalConfirmation(event.target.value); setRemovalError(""); }} autoComplete="off" />{removalError && <Alert variant="destructive"><Warning aria-hidden="true" /><AlertTitle>Account not removed</AlertTitle><AlertDescription>{removalError}</AlertDescription></Alert>}</div>
+        <DialogFooter><Button type="button" variant="secondary" disabled={isPending} onClick={closeRemoval}>Cancel</Button><Button type="button" variant="destructive" disabled={isPending || removalConfirmation.trim().toLowerCase() !== removalTarget.email.toLowerCase()} onClick={removeAccount}>{isPending ? "Checking account…" : "Delete or archive account"}</Button></DialogFooter>
+      </DialogContent>}
+    </Dialog>
   </div>;
 }
