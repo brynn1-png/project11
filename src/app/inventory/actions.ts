@@ -11,11 +11,13 @@ import {
   initialStockInputSchema,
   productInputSchema,
   receiveStockInputSchema,
+  removeStockInputSchema,
   unitOfMeasureInputSchema,
   type CategoryInput,
   type InitialStockInput,
   type ProductInput,
   type ReceiveStockInput,
+  type RemoveStockInput,
   type UnitOfMeasureInput,
 } from "@/lib/validation/inventory-writes";
 import { z } from "zod";
@@ -94,6 +96,7 @@ function errorMessage(error: { message: string }, fallback: string) {
   if (error.message.includes("completed sales") || error.message.includes("receipt history")) return error.message;
   if (error.message.includes("product code exactly") || error.message.includes("Archived product was not found")) return error.message;
   if (error.message.includes("zero stock") || error.message.includes("pending resellable returns")) return error.message;
+  if (error.message.includes("available to remove") || error.message.includes("Quantity must be at least one") || error.message.includes("stock removal reason")) return error.message;
   if (error.message.includes("pending product issues") || error.message.includes("registered unit of measure") || error.message.includes("Units per package")) return error.message;
   if (error.message.includes("Confirm removal of the remaining stock")) return error.message;
   if (error.message.includes("expiry") || error.message.includes("Expired") || error.message.includes("Manufactured")) return error.message;
@@ -473,5 +476,34 @@ export async function receiveInventoryStock(input: ReceiveStockInput) {
     batchNumber: String(row.batch_number),
     previousQuantity: Number(row.previous_quantity),
     resultingQuantity: Number(row.resulting_quantity),
+  };
+}
+
+export async function removeInventoryStock(input: RemoveStockInput) {
+  const user = await getCurrentUser();
+  if (!user || !hasPermission(user.role, "adjustments:manage")) {
+    return { ok: false as const, message: "Manager access is required to remove stock." };
+  }
+  const parsed = removeStockInputSchema.safeParse(input);
+  if (!parsed.success) return { ok: false as const, message: parsed.error.issues[0]?.message ?? "Review the stock removal." };
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("remove_inventory_stock", {
+    p_product_id: parsed.data.productId,
+    p_quantity: parsed.data.quantity,
+    p_reason: parsed.data.reason,
+    p_notes: parsed.data.notes,
+    p_batch_id: parsed.data.batchId ?? null,
+  });
+  if (error) {
+    await logFailure({ source: "server_action", operation: "removeStock", error, actorId: user.id });
+    return { ok: false as const, message: errorMessage(error, "Stock could not be removed. Inventory was not changed.") };
+  }
+  const row = Array.isArray(data) ? data[0] : data;
+  revalidatePath("/");
+  return {
+    ok: true as const,
+    previousQuantity: Number(row?.previous_quantity ?? 0),
+    resultingQuantity: Number(row?.resulting_quantity ?? 0),
   };
 }

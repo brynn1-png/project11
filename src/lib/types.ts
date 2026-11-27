@@ -27,7 +27,7 @@ export type StockTransaction = {
   productId: string;
   productName: string;
   barcode: string;
-  type: "Stock In" | "Stock Out";
+  type: "Stock In" | "Stock Out" | "Stock Removed";
   quantity: number;
   previousStock: number | null;
   newStock: number | null;

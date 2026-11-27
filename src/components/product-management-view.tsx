@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Archive, ArrowCounterClockwise, Barcode, MagnifyingGlass, Package, PencilSimple, Plus, Printer, Trash, Warning } from "@phosphor-icons/react";
+import { Archive, ArrowCounterClockwise, Barcode, MagnifyingGlass, MinusCircle, Package, PencilSimple, Plus, Printer, Trash, Warning } from "@phosphor-icons/react";
 import {
   archiveInventoryProduct,
   createInventoryCategory,
@@ -14,6 +14,7 @@ import {
   listInventoryUnits,
   listInventoryProductBatches,
   permanentlyDeleteArchivedProduct,
+  removeInventoryStock,
   restoreInventoryProduct,
   updateInventoryCategory,
   updateInventoryProduct,
@@ -94,6 +95,9 @@ export function ProductManagementView({ startCreating, canManage, canArchive, ca
   const [archiveReason, setArchiveReason] = useState("");
   const [addInitialStock, setAddInitialStock] = useState(false);
   const [initialStock, setInitialStock] = useState({ quantity: "", unitCost: "", expiresAt: "" });
+  const [removingStock, setRemovingStock] = useState(false);
+  const [stockRemoval, setStockRemoval] = useState({ quantity: "", reason: "internal_use" as "internal_use" | "damage" | "expiration" | "correction", notes: "", batchId: "", confirmed: false });
+  const [stockRemovalError, setStockRemovalError] = useState("");
   const [barcodeScan, setBarcodeScan] = useState<{ barcode: string; duplicateOf: string | null } | null>(null);
   const barcodeFieldRef = useRef<HTMLInputElement>(null);
   const barcodeScanStateRef = useRef<ScannerCaptureState>(EMPTY_SCANNER_CAPTURE);
@@ -134,7 +138,7 @@ export function ProductManagementView({ startCreating, canManage, canArchive, ca
   const archivedPage = useMemo(() => paginateItems(shownArchived, page, pageSize), [page, pageSize, shownArchived]);
 
   function beginCreate() {
-    setEditing("new"); setForm({ ...emptyForm, categoryId: categories[0]?.id ?? "" }); setFormError(""); setConfirmArchive(false); setConfirmArchiveStockRemoval(false); setArchiveReason(""); setAddInitialStock(false); setInitialStock({ quantity: "", unitCost: "", expiresAt: "" }); setNewUnitTarget(null); setUnitName(""); setConfirmUnitConversion(false); resetBarcodeScan();
+    setEditing("new"); setForm({ ...emptyForm, categoryId: categories[0]?.id ?? "" }); setFormError(""); setConfirmArchive(false); setConfirmArchiveStockRemoval(false); setArchiveReason(""); setAddInitialStock(false); setInitialStock({ quantity: "", unitCost: "", expiresAt: "" }); setRemovingStock(false); setStockRemoval({ quantity: "", reason: "internal_use", notes: "", batchId: "", confirmed: false }); setStockRemovalError(""); setNewUnitTarget(null); setUnitName(""); setConfirmUnitConversion(false); resetBarcodeScan();
   }
   function loadArchivedProducts() {
     setArchivedLoading(true); setArchivedError("");
@@ -153,7 +157,7 @@ export function ProductManagementView({ startCreating, canManage, canArchive, ca
       setBatchesLoading(false);
     });
   }
-  function beginEdit(product: Product) { setEditing(product); setForm(formFromProduct(product)); setFormError(""); setBatches([]); setExpiryDraft(""); loadBatches(product.databaseId); setConfirmArchive(false); setConfirmArchiveStockRemoval(false); setArchiveReason(""); setAddInitialStock(false); setInitialStock({ quantity: "", unitCost: "", expiresAt: "" }); setNewUnitTarget(null); setUnitName(""); setConfirmUnitConversion(false); resetBarcodeScan(); }
+  function beginEdit(product: Product) { setEditing(product); setForm(formFromProduct(product)); setFormError(""); setBatches([]); setExpiryDraft(""); loadBatches(product.databaseId); setConfirmArchive(false); setConfirmArchiveStockRemoval(false); setArchiveReason(""); setAddInitialStock(false); setInitialStock({ quantity: "", unitCost: "", expiresAt: "" }); setRemovingStock(false); setStockRemoval({ quantity: "", reason: "internal_use", notes: "", batchId: "", confirmed: false }); setStockRemovalError(""); setNewUnitTarget(null); setUnitName(""); setConfirmUnitConversion(false); resetBarcodeScan(); }
   function set<K extends keyof ProductForm>(key: K, value: ProductForm[K]) { setForm((current) => ({ ...current, [key]: value })); }
 
   function setExpiryTracking(value: ProductForm["expiryTracking"]) {
@@ -259,6 +263,30 @@ export function ProductManagementView({ startCreating, canManage, canArchive, ca
     });
   }
 
+  function removeStock() {
+    if (!editing || editing === "new") return;
+    setStockRemovalError("");
+    const quantity = Number(stockRemoval.quantity);
+    if (!Number.isInteger(quantity) || quantity < 1) { setStockRemovalError("Enter a whole-number quantity to remove."); return; }
+    if (!stockRemoval.confirmed) { setStockRemovalError("Confirm the stock deduction before continuing."); return; }
+    startTransition(async () => {
+      const result = await removeInventoryStock({
+        productId: editing.databaseId,
+        quantity,
+        reason: stockRemoval.reason,
+        notes: stockRemoval.notes,
+        batchId: stockRemoval.batchId || undefined,
+      });
+      if (!result.ok) { setStockRemovalError(result.message); return; }
+      setEditing((current) => current && current !== "new" ? { ...current, stock: result.resultingQuantity, sellableStock: Math.max(0, current.sellableStock - quantity) } : current);
+      setStockRemoval({ quantity: "", reason: "internal_use", notes: "", batchId: "", confirmed: false });
+      setRemovingStock(false);
+      notify(`${formatQuantity(quantity, editing.unit)} removed from ${editing.name}.`);
+      loadBatches(editing.databaseId);
+      router.refresh();
+    });
+  }
+
   function addCategory() {
     setCategoryError("");
     startTransition(async () => {
@@ -332,6 +360,18 @@ export function ProductManagementView({ startCreating, canManage, canArchive, ca
         <fieldset className="grid content-start gap-4"><legend className="mb-3 text-base font-bold">Product details</legend>
           <div><label className="field-label" htmlFor="product-name">Product name</label><Input id="product-name" value={form.name} onChange={(event) => set("name", event.target.value)} required maxLength={160} /></div>
           <div><label className="field-label" htmlFor="product-description">Description <span className="font-normal text-[var(--muted-foreground)]">(optional)</span></label><Textarea id="product-description" value={form.description} onChange={(event) => set("description", event.target.value)} maxLength={1000} className="min-h-24 rounded-xl" /></div>
+          {!isNew && <div className="rounded-xl border border-red-200 bg-red-50/50 p-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-sm font-bold text-red-900">Remove stock</p><p className="mt-1 text-xs text-red-800/80">Currently {formatQuantity(editing.stock, editing.unit)} on hand. Every deduction is recorded in stock history.</p></div><Button type="button" variant={removingStock ? "secondary" : "destructive"} disabled={isPending || editing.stock < 1} onClick={() => { setRemovingStock((value) => !value); setStockRemovalError(""); }}>{removingStock ? "Cancel removal" : <><MinusCircle size={17} />Remove stock</>}</Button></div>
+            {removingStock && <div className="mt-4 grid gap-4 border-t border-red-200 pt-4">
+              <div className="grid gap-3 sm:grid-cols-2"><div><label className="field-label" htmlFor="remove-stock-quantity">Quantity ({editing.unit})</label><Input id="remove-stock-quantity" type="number" min="1" max={editing.stock} step="1" value={stockRemoval.quantity} onChange={(event) => setStockRemoval((current) => ({ ...current, quantity: event.target.value, confirmed: false }))} /></div><div><label className="field-label" htmlFor="remove-stock-reason">Reason</label><select id="remove-stock-reason" className="select-field" value={stockRemoval.reason} onChange={(event) => setStockRemoval((current) => ({ ...current, reason: event.target.value as typeof current.reason, confirmed: false }))}><option value="internal_use">Internal use</option><option value="damage">Damaged</option><option value="expiration">Expired</option><option value="correction">Inventory correction</option></select></div></div>
+              <div><label className="field-label" htmlFor="remove-stock-batch">Batch <span className="font-normal text-[var(--muted-foreground)]">(optional)</span></label><select id="remove-stock-batch" className="select-field" value={stockRemoval.batchId} onChange={(event) => setStockRemoval((current) => ({ ...current, batchId: event.target.value, confirmed: false }))} disabled={batchesLoading}><option value="">Use oldest available stock automatically</option>{batches.map((batch) => <option key={batch.id} value={batch.id}>{batch.batchNumber} · {formatQuantity(batch.quantityRemaining, editing.unit)} available</option>)}</select></div>
+              <div><label className="field-label" htmlFor="remove-stock-notes">Explanation</label><Textarea id="remove-stock-notes" className="min-h-20 rounded-xl" value={stockRemoval.notes} onChange={(event) => setStockRemoval((current) => ({ ...current, notes: event.target.value, confirmed: false }))} minLength={2} maxLength={500} placeholder="Explain why these items are being removed" /></div>
+              {stockRemoval.quantity && Number(stockRemoval.quantity) > 0 && <p className="text-sm font-semibold text-red-900">Stock after removal: {formatQuantity(Math.max(0, editing.stock - Number(stockRemoval.quantity)), editing.unit)}</p>}
+              <label className="flex cursor-pointer items-start gap-3 text-sm font-semibold text-red-900" htmlFor="confirm-stock-removal"><input id="confirm-stock-removal" type="checkbox" className="mt-0.5 size-4 accent-red-700" checked={stockRemoval.confirmed} onChange={(event) => setStockRemoval((current) => ({ ...current, confirmed: event.target.checked }))} />I confirm this quantity should be permanently deducted from inventory.</label>
+              {stockRemovalError && <p role="alert" className="text-sm font-medium text-red-700">{stockRemovalError}</p>}
+              <div><Button type="button" variant="destructive" disabled={isPending || !stockRemoval.confirmed || !stockRemoval.quantity || stockRemoval.notes.trim().length < 2} onClick={removeStock}>{isPending ? "Removing…" : "Confirm stock removal"}</Button></div>
+            </div>}
+          </div>}
           <div><div className="mb-2 flex items-center justify-between"><label className="field-label mb-0" htmlFor="product-category">Category</label>{canManage && <button type="button" className="text-xs font-bold text-[var(--accent)]" onClick={() => setNewCategory((value) => !value)}>{newCategory ? "Cancel new category" : "+ New category"}</button>}</div><select id="product-category" className="select-field" value={form.categoryId} onChange={(event) => { const selected = categories.find((item) => item.id === event.target.value); set("categoryId", event.target.value); if (selected) setExpiryTracking(selected.defaultExpiryTracking); }} required><option value="">Select a category</option>{categories.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></div>
           {newCategory && <div className="grid gap-3 border-l-2 border-[var(--accent)] pl-4"><div><label className="field-label" htmlFor="new-category-name">Category name</label><Input id="new-category-name" value={categoryForm.name} onChange={(event) => setCategoryForm((current) => ({ ...current, name: event.target.value }))} /></div><div><label className="field-label" htmlFor="new-category-description">Description <span className="font-normal text-[var(--muted-foreground)]">(optional)</span></label><Input id="new-category-description" value={categoryForm.description} onChange={(event) => setCategoryForm((current) => ({ ...current, description: event.target.value }))} /></div><div><label className="field-label" htmlFor="new-category-expiry">Default expiry rule</label><select id="new-category-expiry" className="select-field" value={categoryForm.defaultExpiryTracking} onChange={(event) => setCategoryForm((current) => ({ ...current, defaultExpiryTracking: event.target.value as "required" | "not_applicable" }))}><option value="not_applicable">Does not expire</option><option value="required">Expiry required</option></select></div><Button type="button" variant="secondary" disabled={isPending} onClick={addCategory}>Add category</Button>{categoryError && <p role="alert" className="text-sm font-medium text-red-700">{categoryError}</p>}</div>}
           <div><div className="mb-2 flex items-center justify-between gap-3"><label className="field-label mb-0" htmlFor="stock-unit">Selling and stock unit</label>{canManage && <button type="button" className="text-xs font-bold text-[var(--accent)]" onClick={() => { setNewUnitTarget(newUnitTarget === "stockUnit" ? null : "stockUnit"); setUnitError(""); }}>{newUnitTarget === "stockUnit" ? "Cancel new unit" : "+ New unit"}</button>}</div><select id="stock-unit" className="select-field" value={form.stockUnit} onChange={(event) => { const value = event.target.value; if (!form.packageUnit || form.packageUnit === form.stockUnit) set("packageUnit", value); set("stockUnit", value); setConfirmUnitConversion(false); }} required><option value="">Select a unit</option>{unitOptions.map((unit) => <option value={unit} key={unit.toLocaleLowerCase()}>{unit}</option>)}</select><p className="mt-1.5 text-xs text-[var(--muted-foreground)]">Sales, stock levels, returns, and damage reports use this unit.</p></div>

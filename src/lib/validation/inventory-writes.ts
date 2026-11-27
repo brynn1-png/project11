@@ -79,8 +79,17 @@ export const initialStockInputSchema = z.object({
   }
 });
 
+export const removeStockInputSchema = z.object({
+  productId: z.uuid("Select a product."),
+  quantity: z.number().int("Quantity must be a whole number.").min(1, "Enter at least one item.").max(1000000),
+  reason: z.enum(["internal_use", "damage", "expiration", "correction"]),
+  notes: z.string().trim().min(2, "Explain why the stock is being removed.").max(500),
+  batchId: z.uuid().optional(),
+});
+
 export type CategoryInput = z.infer<typeof categoryInputSchema>;
 export type UnitOfMeasureInput = z.infer<typeof unitOfMeasureInputSchema>;
 export type ProductInput = z.infer<typeof productInputSchema>;
 export type ReceiveStockInput = z.infer<typeof receiveStockInputSchema>;
 export type InitialStockInput = z.infer<typeof initialStockInputSchema>;
+export type RemoveStockInput = z.infer<typeof removeStockInputSchema>;

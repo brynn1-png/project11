@@ -33,7 +33,7 @@ type ActivityRow = {
   product_code: string;
   product_name: string;
   barcode: string;
-  activity_type: "Stock In" | "Stock Out";
+  activity_type: "Stock In" | "Stock Out" | "Stock Removed";
   quantity: number;
   actor_name: string;
   occurred_at: string;

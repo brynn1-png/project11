@@ -32,7 +32,7 @@ export function groupActivityByReceipt(transactions: StockTransaction[]): Receip
 
     grouped.set(id, {
       id,
-      reference: transaction.reference ?? (transaction.type === "Stock In" ? "Stock receipt" : "Sale receipt"),
+      reference: transaction.reference ?? (transaction.type === "Stock In" ? "Stock receipt" : transaction.type === "Stock Removed" ? "Stock removal" : "Sale receipt"),
       type: transaction.type,
       transactions: [transaction],
       productCount: 1,
