@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatQuantity, pluralizeUnit } from "@/lib/units";
+import { formatQuantity, mergeUnitOptions, pluralizeUnit } from "@/lib/units";
 
 describe("unit formatting", () => {
   it("formats common countable units", () => {
@@ -12,5 +12,17 @@ describe("unit formatting", () => {
   it("does not pluralize measurement symbols", () => {
     expect(pluralizeUnit(5, "kg")).toBe("kg");
     expect(pluralizeUnit(8, "ml")).toBe("ml");
+  });
+
+  it("builds a sorted unit dropdown without duplicates and preserves the current unit", () => {
+    expect(mergeUnitOptions(["piece", "box", "Piece"], "custom scoop")).toEqual([
+      "box",
+      "custom scoop",
+      "piece",
+    ]);
+  });
+
+  it("keeps the saved capitalization when a standard option differs only by case", () => {
+    expect(mergeUnitOptions(["L", "bottle"], "l")).toEqual(["bottle", "l"]);
   });
 });

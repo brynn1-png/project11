@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initialStockInputSchema, productInputSchema, receiveStockInputSchema } from "@/lib/validation/inventory-writes";
+import { initialStockInputSchema, productInputSchema, receiveStockInputSchema, unitOfMeasureInputSchema } from "@/lib/validation/inventory-writes";
 
 const product = {
   name: "Brown Rice 1kg",
@@ -15,6 +15,14 @@ const product = {
 };
 
 describe("inventory write validation", () => {
+  it("normalizes a new unit of measure", () => {
+    expect(unitOfMeasureInputSchema.parse({ name: "  bottle  " })).toEqual({ name: "bottle" });
+  });
+
+  it("rejects an empty unit of measure", () => {
+    expect(unitOfMeasureInputSchema.safeParse({ name: "   " }).success).toBe(false);
+  });
+
   it("accepts complete product details", () => {
     expect(productInputSchema.safeParse(product).success).toBe(true);
   });

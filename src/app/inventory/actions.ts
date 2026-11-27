@@ -11,10 +11,12 @@ import {
   initialStockInputSchema,
   productInputSchema,
   receiveStockInputSchema,
+  unitOfMeasureInputSchema,
   type CategoryInput,
   type InitialStockInput,
   type ProductInput,
   type ReceiveStockInput,
+  type UnitOfMeasureInput,
 } from "@/lib/validation/inventory-writes";
 import { z } from "zod";
 
@@ -23,6 +25,11 @@ export type CategoryOption = {
   name: string;
   description?: string;
   defaultExpiryTracking: "required" | "not_applicable";
+};
+
+export type UnitOption = {
+  id: string;
+  name: string;
 };
 
 export type SavedProduct = {
@@ -149,6 +156,43 @@ export async function listInventoryCategories(): Promise<{ ok: true; categories:
       defaultExpiryTracking: row.default_expiry_tracking,
     })),
   };
+}
+
+export async function listInventoryUnits(): Promise<{ ok: true; units: UnitOption[] } | { ok: false; message: string }> {
+  const user = await getCurrentUser();
+  if (!user || !hasPermission(user.role, "products:view")) return { ok: false, message: "Your account is not allowed to view units of measure." };
+  const limit = await consumeRateLimit("inventory_read");
+  if (!limit.allowed) return { ok: false, message: rateLimitMessage(limit) };
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("inventory_units").select("id, name").order("name");
+  if (error) {
+    await logFailure({ source: "server_action", operation: "loadInventoryUnits", error, actorId: user.id });
+    return { ok: false, message: error.message.includes("schema cache") ? "Apply the latest database migration to load units of measure." : "Units of measure could not be loaded." };
+  }
+  return { ok: true, units: (data ?? []).map((row) => ({ id: row.id, name: row.name })) };
+}
+
+export async function createInventoryUnit(input: UnitOfMeasureInput) {
+  const user = await getCurrentUser();
+  if (!user || !hasPermission(user.role, "products:manage")) {
+    return { ok: false as const, message: "Manager access is required to add units of measure." };
+  }
+  const parsed = unitOfMeasureInputSchema.safeParse(input);
+  if (!parsed.success) return { ok: false as const, message: parsed.error.issues[0]?.message ?? "Review the unit of measure." };
+
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("inventory_units")
+    .insert({ name: parsed.data.name, created_by: user.id })
+    .select("id, name")
+    .single();
+  if (error) {
+    await logFailure({ source: "server_action", operation: "createInventoryUnit", error, actorId: user.id });
+    if (error.code === "23505") return { ok: false as const, message: "That unit of measure already exists." };
+    return { ok: false as const, message: error.message.includes("schema cache") ? "Apply the latest database migration before adding units." : "The unit of measure could not be added." };
+  }
+  return { ok: true as const, unit: { id: data.id, name: data.name } satisfies UnitOption };
 }
 
 export async function createInventoryCategory(input: CategoryInput) {

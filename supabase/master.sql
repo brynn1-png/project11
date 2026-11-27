@@ -13,7 +13,7 @@
 --   Use the ordered migrations for upgrades to an existing database.
 --   Development seed and reset scripts are intentionally excluded.
 --
--- Source migrations (28):
+-- Source migrations (29):
 --   20260915000100_initial_production_schema.sql  sha256:3393480cec6722a317eac49cf501225e7c691f22569050cf4506ced1c34b539a
 --   20260915000200_inventory_read_models.sql  sha256:86bb09e0d3da6b8e6d8479be6808637649d2f3bb9ff97a51d83a15906e0a7af2
 --   20260915000300_sales_workflow.sql  sha256:5f439ccb85b7bc949e47a7e1503313de0165b3ee683a8206d9fabe4d547b5963
@@ -42,6 +42,7 @@
 --   20261107000300_failure_diagnostics.sql  sha256:5766e939bf173e3acc09d40b725ef9087d9a11e4a78cf19c1b134838b2e35286
 --   20261128000100_dashboard_performance.sql  sha256:f00bfd3234729989dcbcb0705352d5b58786a313fc2c46ffeca4a8b22a598aa6
 --   20261128000200_separate_sales_and_inventory_roles.sql  sha256:52338648b2e8bcaa189b3319f16d5c6e88e46895b8bae4fbbbeab64e28341cee
+--   20261128000300_inventory_units.sql  sha256:e6780229101a251047e923f6fb13d28e7020ac345e7f833d7ba3fa52f01a6229
 
 begin;
 
@@ -5160,6 +5161,87 @@ as $$
   left join released on released.bucket_start = bucket.bucket_start
   order by bucket.bucket_start;
 $$;
+
+notify pgrst, 'reload schema';
+
+-- ============================================================================
+-- Migration: 20261128000300_inventory_units.sql
+-- ============================================================================
+
+create table public.inventory_units (
+  id uuid primary key default gen_random_uuid(),
+  name text not null check (char_length(trim(name)) between 1 and 24),
+  created_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+create unique index inventory_units_name_unique on public.inventory_units (lower(name));
+
+alter table public.inventory_units enable row level security;
+
+create policy inventory_units_select on public.inventory_units for select to authenticated
+using (public.current_app_role() is not null);
+
+create policy inventory_units_insert on public.inventory_units for insert to authenticated
+with check (
+  created_by = (select auth.uid())
+  and public.has_role(array['administrator'::public.app_role, 'manager'::public.app_role])
+);
+
+insert into public.inventory_units (name)
+values
+  ('bag'),
+  ('bar'),
+  ('bottle'),
+  ('box'),
+  ('can'),
+  ('g'),
+  ('jar'),
+  ('kg'),
+  ('L'),
+  ('ml'),
+  ('pack'),
+  ('pair'),
+  ('piece'),
+  ('roll'),
+  ('sachet'),
+  ('set'),
+  ('tray'),
+  ('tube')
+on conflict do nothing;
+
+insert into public.inventory_units (name)
+select unit_name
+from (
+  select trim(stock_unit) as unit_name from public.products
+  union
+  select trim(package_unit) as unit_name from public.products
+) existing_units
+where unit_name <> ''
+on conflict do nothing;
+
+create function public.require_registered_inventory_units()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not exists (select 1 from public.inventory_units where lower(name) = lower(trim(new.stock_unit)))
+    or not exists (select 1 from public.inventory_units where lower(name) = lower(trim(new.package_unit))) then
+    raise exception 'Select a registered unit of measure.' using errcode = '23514';
+  end if;
+  return new;
+end;
+$$;
+
+create trigger products_registered_units
+before insert or update of stock_unit, package_unit on public.products
+for each row execute function public.require_registered_inventory_units();
+
+revoke execute on function public.require_registered_inventory_units() from public, anon, authenticated;
+
+grant select, insert on public.inventory_units to authenticated;
 
 notify pgrst, 'reload schema';
 

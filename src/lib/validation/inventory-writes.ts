@@ -16,6 +16,10 @@ export const categoryInputSchema = z.object({
   defaultExpiryTracking: expiryTrackingSchema,
 });
 
+export const unitOfMeasureInputSchema = z.object({
+  name: z.string().trim().min(1, "Enter a unit of measure.").max(24),
+});
+
 export const productInputSchema = z.object({
   productId: z.uuid().optional(),
   name: z.string().trim().min(2, "Product name must contain at least 2 characters.").max(160),
@@ -76,6 +80,7 @@ export const initialStockInputSchema = z.object({
 });
 
 export type CategoryInput = z.infer<typeof categoryInputSchema>;
+export type UnitOfMeasureInput = z.infer<typeof unitOfMeasureInputSchema>;
 export type ProductInput = z.infer<typeof productInputSchema>;
 export type ReceiveStockInput = z.infer<typeof receiveStockInputSchema>;
 export type InitialStockInput = z.infer<typeof initialStockInputSchema>;

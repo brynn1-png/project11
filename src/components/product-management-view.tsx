@@ -6,10 +6,12 @@ import { Archive, ArrowCounterClockwise, Barcode, MagnifyingGlass, Package, Penc
 import {
   archiveInventoryProduct,
   createInventoryCategory,
+  createInventoryUnit,
   createInventoryProduct,
   createInventoryProductWithInitialStock,
   listArchivedInventoryProducts,
   listInventoryCategories,
+  listInventoryUnits,
   listInventoryProductBatches,
   permanentlyDeleteArchivedProduct,
   restoreInventoryProduct,
@@ -20,6 +22,7 @@ import {
   type ArchivedProduct,
   type InventoryBatch,
   type SavedProduct,
+  type UnitOption,
 } from "@/app/inventory/actions";
 import { BarcodeGenerationPreview, BarcodePrintPanel } from "@/components/barcode-label";
 import { TablePagination } from "@/components/table-pagination";
@@ -34,7 +37,7 @@ import { useBarcodeScannerCapture } from "@/hooks/use-barcode-scanner-capture";
 import { advanceFieldScannerCapture, EMPTY_SCANNER_CAPTURE, type ScannerCaptureState } from "@/lib/barcode-scanner-capture";
 import { barcodeValuesMatch, sanitizeScannedBarcode } from "@/lib/barcode-values";
 import { getStockStatus, type Product } from "@/lib/types";
-import { formatQuantity, pluralizeUnit } from "@/lib/units";
+import { formatQuantity, mergeUnitOptions, pluralizeUnit } from "@/lib/units";
 import { paginateItems } from "@/lib/pagination";
 
 type ProductForm = {
@@ -55,7 +58,9 @@ export function ProductManagementView({ startCreating, canManage, canArchive, ca
   const { products } = useInventory();
   const router = useRouter();
   const [categories, setCategories] = useState<CategoryOption[]>([]);
+  const [units, setUnits] = useState<UnitOption[]>([]);
   const [categoryError, setCategoryError] = useState("");
+  const [unitError, setUnitError] = useState("");
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("All categories");
   const [catalogMode, setCatalogMode] = useState<"active" | "archived">("active");
@@ -75,6 +80,8 @@ export function ProductManagementView({ startCreating, canManage, canArchive, ca
   const [form, setForm] = useState<ProductForm>(emptyForm);
   const [formError, setFormError] = useState("");
   const [newCategory, setNewCategory] = useState(false);
+  const [newUnit, setNewUnit] = useState(false);
+  const [unitName, setUnitName] = useState("");
   const [categoryForm, setCategoryForm] = useState<{ name: string; description: string; defaultExpiryTracking: "required" | "not_applicable" }>({ name: "", description: "", defaultExpiryTracking: "not_applicable" });
   const [manageCategories, setManageCategories] = useState(false);
   const [managedCategoryId, setManagedCategoryId] = useState("");
@@ -104,6 +111,11 @@ export function ProductManagementView({ startCreating, canManage, canArchive, ca
       }
       else setCategoryError(result.message);
     });
+    void listInventoryUnits().then((result) => {
+      if (!active) return;
+      if (result.ok) setUnits(result.units);
+      else setUnitError(result.message);
+    });
     return () => { active = false; };
   }, [startCreating]);
 
@@ -121,7 +133,7 @@ export function ProductManagementView({ startCreating, canManage, canArchive, ca
   const archivedPage = useMemo(() => paginateItems(shownArchived, page, pageSize), [page, pageSize, shownArchived]);
 
   function beginCreate() {
-    setEditing("new"); setForm({ ...emptyForm, categoryId: categories[0]?.id ?? "" }); setFormError(""); setConfirmArchive(false); setConfirmArchiveStockRemoval(false); setArchiveReason(""); setAddInitialStock(false); setInitialStock({ quantity: "", unitCost: "", expiresAt: "" }); resetBarcodeScan();
+    setEditing("new"); setForm({ ...emptyForm, categoryId: categories[0]?.id ?? "" }); setFormError(""); setConfirmArchive(false); setConfirmArchiveStockRemoval(false); setArchiveReason(""); setAddInitialStock(false); setInitialStock({ quantity: "", unitCost: "", expiresAt: "" }); setNewUnit(false); setUnitName(""); resetBarcodeScan();
   }
   function loadArchivedProducts() {
     setArchivedLoading(true); setArchivedError("");
@@ -140,7 +152,7 @@ export function ProductManagementView({ startCreating, canManage, canArchive, ca
       setBatchesLoading(false);
     });
   }
-  function beginEdit(product: Product) { setEditing(product); setForm(formFromProduct(product)); setFormError(""); setBatches([]); setExpiryDraft(""); loadBatches(product.databaseId); setConfirmArchive(false); setConfirmArchiveStockRemoval(false); setArchiveReason(""); setAddInitialStock(false); setInitialStock({ quantity: "", unitCost: "", expiresAt: "" }); resetBarcodeScan(); }
+  function beginEdit(product: Product) { setEditing(product); setForm(formFromProduct(product)); setFormError(""); setBatches([]); setExpiryDraft(""); loadBatches(product.databaseId); setConfirmArchive(false); setConfirmArchiveStockRemoval(false); setArchiveReason(""); setAddInitialStock(false); setInitialStock({ quantity: "", unitCost: "", expiresAt: "" }); setNewUnit(false); setUnitName(""); resetBarcodeScan(); }
   function set<K extends keyof ProductForm>(key: K, value: ProductForm[K]) { setForm((current) => ({ ...current, [key]: value })); }
 
   function setExpiryTracking(value: ProductForm["expiryTracking"]) {
@@ -255,6 +267,17 @@ export function ProductManagementView({ startCreating, canManage, canArchive, ca
     });
   }
 
+  function addUnit() {
+    setUnitError("");
+    startTransition(async () => {
+      const result = await createInventoryUnit({ name: unitName });
+      if (!result.ok) { setUnitError(result.message); return; }
+      setUnits((current) => [...current, result.unit].sort((a, b) => a.name.localeCompare(b.name)));
+      set("stockUnit", result.unit.name);
+      setUnitName(""); setNewUnit(false); notify(`${result.unit.name} was added as a unit of measure.`);
+    });
+  }
+
   function archive() {
     if (!editing || editing === "new") return;
     startTransition(async () => {
@@ -293,6 +316,7 @@ export function ProductManagementView({ startCreating, canManage, canArchive, ca
 
   if (editing) {
     const isNew = editing === "new";
+    const unitOptions = mergeUnitOptions(units.map((unit) => unit.name), form.stockUnit);
     return <form className="panel overflow-hidden" onSubmit={save}>
       <div className="flex flex-col gap-3 border-b border-[var(--border)] p-5 sm:flex-row sm:items-start sm:justify-between sm:p-6"><div>{!isNew && <p className="text-xs font-bold text-[var(--accent)]">{editing.id}</p>}<h2 className={`${isNew ? "" : "mt-1 "}text-xl font-bold`}>{isNew ? "Register a product" : `Edit ${editing.name}`}</h2></div><Button type="button" variant="ghost" onClick={() => setEditing(null)}>Back to products</Button></div>
       <div className="grid gap-8 p-5 sm:p-6 lg:grid-cols-2">
@@ -301,7 +325,8 @@ export function ProductManagementView({ startCreating, canManage, canArchive, ca
           <div><label className="field-label" htmlFor="product-description">Description <span className="font-normal text-[var(--muted-foreground)]">(optional)</span></label><Textarea id="product-description" value={form.description} onChange={(event) => set("description", event.target.value)} maxLength={1000} className="min-h-24 rounded-xl" /></div>
           <div><div className="mb-2 flex items-center justify-between"><label className="field-label mb-0" htmlFor="product-category">Category</label>{canManage && <button type="button" className="text-xs font-bold text-[var(--accent)]" onClick={() => setNewCategory((value) => !value)}>{newCategory ? "Cancel new category" : "+ New category"}</button>}</div><select id="product-category" className="select-field" value={form.categoryId} onChange={(event) => { const selected = categories.find((item) => item.id === event.target.value); set("categoryId", event.target.value); if (selected) setExpiryTracking(selected.defaultExpiryTracking); }} required><option value="">Select a category</option>{categories.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></div>
           {newCategory && <div className="grid gap-3 border-l-2 border-[var(--accent)] pl-4"><div><label className="field-label" htmlFor="new-category-name">Category name</label><Input id="new-category-name" value={categoryForm.name} onChange={(event) => setCategoryForm((current) => ({ ...current, name: event.target.value }))} /></div><div><label className="field-label" htmlFor="new-category-description">Description <span className="font-normal text-[var(--muted-foreground)]">(optional)</span></label><Input id="new-category-description" value={categoryForm.description} onChange={(event) => setCategoryForm((current) => ({ ...current, description: event.target.value }))} /></div><div><label className="field-label" htmlFor="new-category-expiry">Default expiry rule</label><select id="new-category-expiry" className="select-field" value={categoryForm.defaultExpiryTracking} onChange={(event) => setCategoryForm((current) => ({ ...current, defaultExpiryTracking: event.target.value as "required" | "not_applicable" }))}><option value="not_applicable">Does not expire</option><option value="required">Expiry required</option></select></div><Button type="button" variant="secondary" disabled={isPending} onClick={addCategory}>Add category</Button>{categoryError && <p role="alert" className="text-sm font-medium text-red-700">{categoryError}</p>}</div>}
-          <div><label className="field-label" htmlFor="stock-unit">Unit of measure</label><Input id="stock-unit" placeholder="box, kilo, piece" value={form.stockUnit} onChange={(event) => set("stockUnit", event.target.value)} required maxLength={24} /></div>
+          <div><div className="mb-2 flex items-center justify-between gap-3"><label className="field-label mb-0" htmlFor="stock-unit">Unit of measure</label>{canManage && <button type="button" className="text-xs font-bold text-[var(--accent)]" onClick={() => { setNewUnit((value) => !value); setUnitError(""); }}>{newUnit ? "Cancel new unit" : "+ New unit"}</button>}</div><select id="stock-unit" className="select-field" value={form.stockUnit} onChange={(event) => set("stockUnit", event.target.value)} required><option value="">Select a unit</option>{unitOptions.map((unit) => <option value={unit} key={unit.toLocaleLowerCase()}>{unit}</option>)}</select>{unitError && !newUnit && <p role="alert" className="mt-2 text-sm font-medium text-red-700">{unitError}</p>}</div>
+          {newUnit && <div className="grid gap-3 rounded-xl border border-[var(--border)] bg-[var(--muted)]/35 p-4"><div><label className="field-label" htmlFor="new-unit-name">New unit of measure</label><Input id="new-unit-name" value={unitName} onChange={(event) => setUnitName(event.target.value)} placeholder="Example: carton" maxLength={24} autoFocus /></div><p className="text-xs text-[var(--muted-foreground)]">Use a singular name or standard abbreviation. This unit will be available for future products.</p><Button type="button" variant="secondary" disabled={isPending || !unitName.trim()} onClick={addUnit}>Add unit</Button>{unitError && <p role="alert" className="text-sm font-medium text-red-700">{unitError}</p>}</div>}
         </fieldset>
         <fieldset className="grid content-start gap-4"><legend className="mb-3 text-base font-bold">Sales and tracking</legend>
           <div className="grid grid-cols-2 gap-3"><div><label className="field-label" htmlFor="selling-price">Selling price</label><Input id="selling-price" type="number" min="0" step="0.01" value={form.sellingPrice} onChange={(event) => set("sellingPrice", event.target.value)} required /></div><div><label className="field-label" htmlFor="minimum-stock">Restock level</label><Input id="minimum-stock" type="number" min="0" step="1" value={form.minimumStock} onChange={(event) => set("minimumStock", event.target.value)} required /></div></div>
