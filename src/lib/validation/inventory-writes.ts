@@ -25,7 +25,7 @@ export const productInputSchema = z.object({
   name: z.string().trim().min(2, "Product name must contain at least 2 characters.").max(160),
   description: optionalText(1000),
   categoryId: z.uuid("Select a category."),
-  packageSize: z.number().positive("Package size must be greater than zero.").max(1000000),
+  packageSize: z.number().int("Units per package must be a whole number.").positive("Units per package must be greater than zero.").max(1000000),
   packageUnit: z.string().trim().min(1, "Enter the package unit.").max(24),
   stockUnit: z.string().trim().min(1, "Enter the unit of measure.").max(24),
   sellingPrice: z.number().min(0, "Selling price cannot be negative.").max(100000000),

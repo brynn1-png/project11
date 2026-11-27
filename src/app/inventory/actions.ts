@@ -94,6 +94,7 @@ function errorMessage(error: { message: string }, fallback: string) {
   if (error.message.includes("completed sales") || error.message.includes("receipt history")) return error.message;
   if (error.message.includes("product code exactly") || error.message.includes("Archived product was not found")) return error.message;
   if (error.message.includes("zero stock") || error.message.includes("pending resellable returns")) return error.message;
+  if (error.message.includes("pending product issues") || error.message.includes("registered unit of measure") || error.message.includes("Units per package")) return error.message;
   if (error.message.includes("Confirm removal of the remaining stock")) return error.message;
   if (error.message.includes("expiry") || error.message.includes("Expired") || error.message.includes("Manufactured")) return error.message;
   return fallback;
@@ -315,8 +316,8 @@ export async function createInventoryProductWithInitialStock(input: ProductInput
     p_expiry_tracking: product.expiryTracking,
     p_barcode: product.barcodeMode === "manufacturer" ? product.barcode?.trim() || null : null,
     p_generate_barcode: product.barcodeMode === "generated",
-    p_initial_quantity: stock.quantity,
-    p_initial_unit_cost: stock.unitCost,
+    p_initial_quantity: stock.quantity * product.packageSize,
+    p_initial_unit_cost: stock.unitCost / product.packageSize,
     p_initial_expires_at: stock.expiresAt || null,
   });
 
@@ -434,15 +435,29 @@ export async function receiveInventoryStock(input: ReceiveStockInput) {
   if (!parsed.success) return { ok: false as const, message: parsed.error.issues[0]?.message ?? "Review the stock receipt." };
 
   const supabase = await createClient();
+  const { data: product, error: productError } = await supabase
+    .from("products")
+    .select("package_size, package_unit, stock_unit")
+    .eq("id", parsed.data.productId)
+    .is("archived_at", null)
+    .single();
+  if (productError || !product) {
+    await logFailure({ source: "server_action", operation: "receiveStockProduct", error: productError ?? new Error("Product not found"), actorId: user.id });
+    return { ok: false as const, message: "The product conversion details could not be loaded." };
+  }
+  const conversionFactor = Math.max(1, Number(product.package_size));
+  const receiptNote = conversionFactor > 1
+    ? `Received ${parsed.data.quantity} ${product.package_unit} × ${conversionFactor} ${product.stock_unit}.${parsed.data.notes ? ` ${parsed.data.notes}` : ""}`
+    : parsed.data.notes || null;
   const { data, error } = await supabase.rpc("receive_inventory_stock", {
     p_product_id: parsed.data.productId,
-    p_quantity: parsed.data.quantity,
-    p_unit_cost: parsed.data.unitCost,
+    p_quantity: parsed.data.quantity * conversionFactor,
+    p_unit_cost: parsed.data.unitCost / conversionFactor,
     p_batch_number: parsed.data.batchNumber || null,
     p_manufactured_at: parsed.data.manufacturedAt || null,
     p_expires_at: parsed.data.expiresAt || null,
     p_delivery_reference: parsed.data.deliveryReference || null,
-    p_notes: parsed.data.notes || null,
+    p_notes: receiptNote,
   });
   if (error) {
     await logFailure({ source: "server_action", operation: "receiveStock", error, actorId: user.id });
