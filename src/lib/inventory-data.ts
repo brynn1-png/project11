@@ -64,7 +64,7 @@ export async function getInventorySnapshot(role: AppRole): Promise<InventorySnap
 
   const [catalogResult, activityResult, profilesResult] = await Promise.all([
     supabase.rpc("get_inventory_catalog"),
-    supabase.rpc("get_inventory_activity", { activity_limit: 100 }),
+    supabase.rpc("get_inventory_activity", { activity_limit: 500 }),
     profilesRequest,
   ]);
 

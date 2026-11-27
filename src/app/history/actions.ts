@@ -75,7 +75,7 @@ export async function loadTransactionHistory(): Promise<{ receipts: ReceiptHisto
 
   const supabase = await createClient();
   const [receiptResult, returnResult] = await Promise.all([
-    supabase.rpc("get_sales_receipt_history", { p_limit: 100 }),
+    supabase.rpc("get_sales_receipt_history", { p_limit: 500 }),
     supabase.rpc("get_sales_return_history", { p_limit: 100 }),
   ]);
   if (receiptResult.error || returnResult.error) {
