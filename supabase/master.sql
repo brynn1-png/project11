@@ -13,7 +13,7 @@
 --   Use the ordered migrations for upgrades to an existing database.
 --   Development seed and reset scripts are intentionally excluded.
 --
--- Source migrations (33):
+-- Source migrations (34):
 --   20260915000100_initial_production_schema.sql  sha256:3393480cec6722a317eac49cf501225e7c691f22569050cf4506ced1c34b539a
 --   20260915000200_inventory_read_models.sql  sha256:86bb09e0d3da6b8e6d8479be6808637649d2f3bb9ff97a51d83a15906e0a7af2
 --   20260915000300_sales_workflow.sql  sha256:5f439ccb85b7bc949e47a7e1503313de0165b3ee683a8206d9fabe4d547b5963
@@ -47,6 +47,7 @@
 --   20261128000500_manual_stock_removal.sql  sha256:36695bab1c1043a305fb1aaade0a3ea31ade7c6a1a2cb847656c58b97c08bcbc
 --   20261128000600_staff_account_removal.sql  sha256:744b16b93c93590a9152c452287f4ee387361bce3188e7b053f9c00915c19923
 --   20261128000700_cashier_only_sales.sql  sha256:eee51c611d557799e4b6b27ef1208b9a200616823bdb9df82a8bb1a8bbb6a702
+--   20261128000800_inventory_profit_potential.sql  sha256:5f838c05861eafd9d26fd0053d7e86620c2921213687986729155fbf327c2a8d
 
 begin;
 
@@ -5760,6 +5761,50 @@ before insert on public.sales_returns
 for each row execute function public.enforce_return_request_role();
 
 revoke execute on function public.enforce_return_request_role() from public, anon, authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ============================================================================
+-- Migration: 20261128000800_inventory_profit_potential.sql
+-- ============================================================================
+
+create or replace function public.get_inventory_profit_potential()
+returns table (
+  product_id uuid,
+  product_code text,
+  product_name text,
+  stock_unit text,
+  sellable_quantity bigint,
+  potential_revenue numeric,
+  inventory_cost numeric,
+  potential_gross_profit numeric
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select
+    product.id as product_id,
+    product.product_code,
+    product.name as product_name,
+    product.stock_unit,
+    sum(batch.quantity_remaining)::bigint as sellable_quantity,
+    round(sum(batch.quantity_remaining * product.selling_price), 2) as potential_revenue,
+    round(sum(batch.quantity_remaining * batch.unit_cost), 2) as inventory_cost,
+    round(sum(batch.quantity_remaining * (product.selling_price - batch.unit_cost)), 2) as potential_gross_profit
+  from public.products product
+  join public.inventory_batches batch on batch.product_id = product.id
+  where public.has_role(array['administrator'::public.app_role, 'manager'::public.app_role])
+    and product.archived_at is null
+    and batch.quantity_remaining > 0
+    and (batch.expires_at is null or batch.expires_at >= current_date)
+  group by product.id
+  order by potential_gross_profit desc, product.name;
+$$;
+
+revoke execute on function public.get_inventory_profit_potential() from public, anon;
+grant execute on function public.get_inventory_profit_potential() to authenticated;
 
 notify pgrst, 'reload schema';
 

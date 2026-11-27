@@ -28,6 +28,7 @@ describe("role permissions", () => {
   });
 
   it("separates checkout from inventory operations", () => {
+    expect(hasPermission("cashier", "dashboard:view")).toBe(false);
     expect(hasPermission("cashier", "sales:record")).toBe(true);
     expect(hasPermission("administrator", "sales:record")).toBe(false);
     expect(hasPermission("manager", "sales:record")).toBe(false);

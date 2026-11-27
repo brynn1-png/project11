@@ -20,6 +20,7 @@ import { ProductIssuesView } from "@/components/product-issues-view";
 import { HistoryView } from "@/components/history-view";
 import { DashboardCharts } from "@/components/dashboard-charts";
 import { DashboardPerformancePanel } from "@/components/dashboard-performance";
+import { InventoryProfitDialog } from "@/components/inventory-profit-dialog";
 import { HeaderDateTime } from "@/components/header-date-time";
 import { ReportsView } from "@/components/reports-view";
 import { StaffAccountsView } from "@/components/staff-accounts-view";
@@ -114,7 +115,7 @@ function formatDate(value: string, withTime = true) {
 }
 
 export function InventoryApp({ currentUser, users, dataError, usersError, greeting }: { currentUser: CurrentUser; users: UserProfile[]; dataError: string | null; usersError: string | null; greeting: string }) {
-  const [view, setView] = useState<View>("dashboard");
+  const [view, setView] = useState<View>(() => currentUser.role === "cashier" ? "sales" : "dashboard");
   const [mobileNav, setMobileNav] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
@@ -395,11 +396,13 @@ function Sidebar({ currentUser, view, open, onClose, onNavigate }: { currentUser
 
 function Dashboard({ role, canReceive, canRecordSales, onNavigate }: { role: CurrentUser["role"]; canReceive: boolean; canRecordSales: boolean; onNavigate: (view: View) => void }) {
   const { products, transactions } = useInventory();
+  const [profitOpen, setProfitOpen] = useState(false);
   const recentReceipts = groupActivityByReceipt(transactions).slice(0, 6);
   const low = products.filter((p) => getStockStatus(p) === "Low Stock");
   const out = products.filter((p) => getStockStatus(p) === "Out of Stock");
   const totalUnits = products.reduce((sum, p) => sum + p.stock, 0);
   const sellableUnits = products.reduce((sum, product) => sum + product.sellableStock, 0);
+  const canViewPotentialProfit = hasPermission(role, "reports:view_costs");
   const metrics = role === "cashier"
     ? [
         { label: "Available products", value: products.filter((product) => product.sellableStock > 0).length.toLocaleString("en-PH"), note: "ready to add to a sale", icon: Package },
@@ -415,7 +418,7 @@ function Dashboard({ role, canReceive, canRecordSales, onNavigate }: { role: Cur
     <section aria-label="Inventory summary" className="panel overflow-hidden">
       <div className="border-b border-[var(--border)] px-5 py-4 sm:px-6"><h2 className="font-bold">Current inventory</h2><p className="mt-1 text-xs text-[var(--muted-foreground)]">Live stock levels, independent of the performance period</p></div>
       <div className="grid sm:grid-cols-3">
-        {metrics.map((metric, index) => { const Icon = metric.icon; const alert = metric.label === "Needs attention" && low.length + out.length > 0; return <div key={metric.label} className={cn("p-5 sm:p-6", index > 0 && "border-t border-[var(--border)] sm:border-l sm:border-t-0", alert && "bg-amber-50/45")}><div className="flex items-center justify-between gap-4"><span className="text-xs font-semibold text-[var(--muted-foreground)]">{metric.label}</span><Icon size={19} className={alert ? "text-amber-700" : "text-[var(--accent)]"} aria-hidden="true" /></div><p className="mt-4 text-2xl font-bold tracking-[-0.03em] sm:text-3xl">{metric.value}</p><p className="mt-1 text-xs text-[var(--muted-foreground)]">{metric.note}</p></div>; })}
+        {metrics.map((metric, index) => { const Icon = metric.icon; const alert = metric.label === "Needs attention" && low.length + out.length > 0; return <div key={metric.label} className={cn("p-5 sm:p-6", index > 0 && "border-t border-[var(--border)] sm:border-l sm:border-t-0", alert && "bg-amber-50/45")}><div className="flex items-center justify-between gap-4"><span className="text-xs font-semibold text-[var(--muted-foreground)]">{metric.label}</span><Icon size={19} className={alert ? "text-amber-700" : "text-[var(--accent)]"} aria-hidden="true" /></div><p className="mt-4 text-2xl font-bold tracking-[-0.03em] sm:text-3xl">{metric.value}</p><p className="mt-1 text-xs text-[var(--muted-foreground)]">{metric.note}</p>{metric.label === "Units on hand" && canViewPotentialProfit && <Button type="button" variant="ghost" size="sm" className="-ml-2 mt-2" onClick={() => setProfitOpen(true)}>View potential profit<CaretRight /></Button>}</div>; })}
       </div>
     </section>
 
@@ -428,6 +431,7 @@ function Dashboard({ role, canReceive, canRecordSales, onNavigate }: { role: Cur
       <div className="panel p-5 sm:p-6"><div className="flex items-start justify-between gap-4"><div><h2 className="font-bold">Needs attention</h2><p className="mt-1 text-xs text-[var(--muted-foreground)]">Out-of-stock products appear first</p></div><span className="grid size-9 shrink-0 place-items-center rounded-xl bg-amber-50 text-amber-700"><Warning size={19} weight="fill" aria-hidden="true" /></span></div><div className="mt-4 flex flex-col gap-1">{[...out, ...low].slice(0, 6).map((product) => <button key={product.id} disabled={!canReceive} onClick={() => onNavigate("stock-in")} className="flex min-h-14 w-full items-center justify-between rounded-xl px-2 text-left transition-colors hover:bg-[var(--muted)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] disabled:cursor-default"><div className="min-w-0"><p className="truncate text-sm font-semibold">{product.name}</p><p className="text-xs text-[var(--muted-foreground)]">Restock at {formatQuantity(product.minimumStock, product.unit)}</p></div><div className="ml-3 text-right"><p className={cn("font-bold", product.sellableStock === 0 ? "text-red-700" : "text-amber-800")}>{product.sellableStock}</p><p className="text-[11px] text-[var(--muted-foreground)]">sellable · {product.stock} on hand</p></div></button>)}{low.length + out.length === 0 && <div className="py-8 text-center"><Check size={22} weight="bold" className="mx-auto text-[var(--accent)]" /><p className="mt-2 text-sm font-semibold">Stock levels look healthy</p><p className="mt-1 text-xs text-[var(--muted-foreground)]">Every product is above its restock level.</p></div>}</div>{canReceive && low.length + out.length > 0 && <Button className="mt-4 w-full" variant="secondary" onClick={() => onNavigate("stock-in")}><ArrowDown />Restock inventory</Button>}</div>
       <div className="panel overflow-hidden"><div className="flex items-center justify-between gap-4 p-5 sm:px-6"><div><h2 className="font-bold">Recent activity</h2><p className="mt-1 text-xs text-[var(--muted-foreground)]">Latest sales and stock receipts</p></div><Button variant="ghost" size="sm" onClick={() => onNavigate("transactions")}>View all<CaretRight /></Button></div>{recentReceipts.length > 0 ? <div className="overflow-x-auto"><ReceiptActivityTable receipts={recentReceipts} /></div> : <EmptyState title="No inventory activity yet" text="Received stock and completed sales will appear here." />}</div>
     </section>
+    {canViewPotentialProfit && <InventoryProfitDialog open={profitOpen} onOpenChange={setProfitOpen} />}
   </div>;
 }
 
