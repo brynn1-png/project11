@@ -1,24 +1,21 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import {
   ArcElement,
   BarElement,
   CategoryScale,
   Chart as ChartJS,
   Legend,
-  LineElement,
   LinearScale,
-  PointElement,
   Tooltip,
   type ChartData,
   type ChartOptions,
 } from "chart.js";
-import { Bar, Doughnut, Line } from "react-chartjs-2";
-import { cn } from "@/lib/utils";
+import { Bar, Doughnut } from "react-chartjs-2";
 import { getStockStatus, type Product } from "@/lib/types";
 
-ChartJS.register(ArcElement, BarElement, CategoryScale, Legend, LineElement, LinearScale, PointElement, Tooltip);
+ChartJS.register(ArcElement, BarElement, CategoryScale, LinearScale, Legend, Tooltip);
 
 const textColor = "#5b6a5e";
 const gridColor = "#e7eee3";
@@ -28,7 +25,6 @@ type DashboardChartsProps =
   | { variant: "health"; products: Product[] };
 
 export function DashboardCharts(props: DashboardChartsProps) {
-  const [movementChartType, setMovementChartType] = useState<"bar" | "line">("bar");
   const movement = useMemo(() => {
     if (props.variant !== "movement") return { labels: [], received: [], released: [] };
     const formatter = new Intl.DateTimeFormat("en-PH", props.bucket === "month"
@@ -75,32 +71,6 @@ export function DashboardCharts(props: DashboardChartsProps) {
     ],
   };
 
-  const movementLineData: ChartData<"line"> = {
-    labels: movement.labels,
-    datasets: [
-      {
-        label: "Received",
-        data: movement.received,
-        borderColor: "#167a43",
-        backgroundColor: "#167a43",
-        pointBackgroundColor: "#167a43",
-        pointRadius: 3,
-        pointHoverRadius: 5,
-        tension: 0.25,
-      },
-      {
-        label: "Released",
-        data: movement.released,
-        borderColor: "#f0b429",
-        backgroundColor: "#f0b429",
-        pointBackgroundColor: "#f0b429",
-        pointRadius: 3,
-        pointHoverRadius: 5,
-        tension: 0.25,
-      },
-    ],
-  };
-
   const movementOptions: ChartOptions<"bar"> = {
     responsive: true,
     maintainAspectRatio: false,
@@ -116,30 +86,6 @@ export function DashboardCharts(props: DashboardChartsProps) {
     },
     scales: {
       x: { stacked: false, border: { display: false }, grid: { display: false }, ticks: { color: textColor } },
-      y: {
-        beginAtZero: true,
-        border: { display: false },
-        grid: { color: gridColor },
-        ticks: { color: textColor, precision: 0 },
-      },
-    },
-  };
-
-  const movementLineOptions: ChartOptions<"line"> = {
-    responsive: true,
-    maintainAspectRatio: false,
-    interaction: { intersect: false, mode: "index" },
-    plugins: {
-      legend: {
-        align: "start",
-        labels: { color: textColor, boxWidth: 10, boxHeight: 10, usePointStyle: true, pointStyle: "rectRounded" },
-      },
-      tooltip: {
-        callbacks: { label: (context) => ` ${context.dataset.label}: ${context.parsed.y} units` },
-      },
-    },
-    scales: {
-      x: { border: { display: false }, grid: { display: false }, ticks: { color: textColor } },
       y: {
         beginAtZero: true,
         border: { display: false },
@@ -176,44 +122,14 @@ export function DashboardCharts(props: DashboardChartsProps) {
   if (props.variant === "movement") {
     return (
       <>
-        <div className="relative h-[260px] sm:h-[300px]">
+        <div className="h-[260px] sm:h-[300px]">
           {totalMovement > 0 ? (
-            <>
-              <div className="absolute right-0 top-0 z-10 flex rounded-lg border border-[var(--border)] bg-[var(--surface)] p-0.5 shadow-sm" role="group" aria-label="Chart type">
-                {(["bar", "line"] as const).map((chartType) => (
-                  <button
-                    key={chartType}
-                    type="button"
-                    aria-label={`Show ${chartType} chart`}
-                    aria-pressed={movementChartType === chartType}
-                    className={cn(
-                      "min-h-8 rounded-md px-2.5 text-xs font-semibold capitalize transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
-                      movementChartType === chartType
-                        ? "bg-[var(--accent-strong)] text-white"
-                        : "text-[var(--muted-foreground)] hover:bg-[var(--muted)] hover:text-[var(--foreground)]",
-                    )}
-                    onClick={() => setMovementChartType(chartType)}
-                  >
-                    {chartType}
-                  </button>
-                ))}
-              </div>
-              {movementChartType === "bar" ? (
-                <Bar
-                  data={movementData}
-                  options={movementOptions}
-                  role="img"
-                  aria-label={`Bar chart of units received and released for ${props.rangeLabel}`}
-                />
-              ) : (
-                <Line
-                  data={movementLineData}
-                  options={movementLineOptions}
-                  role="img"
-                  aria-label={`Line chart of units received and released for ${props.rangeLabel}`}
-                />
-              )}
-            </>
+            <Bar
+              data={movementData}
+              options={movementOptions}
+              role="img"
+              aria-label={`Bar chart of units received and released for ${props.rangeLabel}`}
+            />
           ) : (
             <div className="grid h-full place-items-center rounded-xl bg-[var(--muted)] px-6 text-center">
               <div>

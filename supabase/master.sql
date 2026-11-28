@@ -13,7 +13,7 @@
 --   Use the ordered migrations for upgrades to an existing database.
 --   Development seed and reset scripts are intentionally excluded.
 --
--- Source migrations (35):
+-- Source migrations (34):
 --   20260915000100_initial_production_schema.sql  sha256:3393480cec6722a317eac49cf501225e7c691f22569050cf4506ced1c34b539a
 --   20260915000200_inventory_read_models.sql  sha256:86bb09e0d3da6b8e6d8479be6808637649d2f3bb9ff97a51d83a15906e0a7af2
 --   20260915000300_sales_workflow.sql  sha256:5f439ccb85b7bc949e47a7e1503313de0165b3ee683a8206d9fabe4d547b5963
@@ -48,7 +48,6 @@
 --   20261128000600_staff_account_removal.sql  sha256:744b16b93c93590a9152c452287f4ee387361bce3188e7b053f9c00915c19923
 --   20261128000700_cashier_only_sales.sql  sha256:eee51c611d557799e4b6b27ef1208b9a200616823bdb9df82a8bb1a8bbb6a702
 --   20261128000800_inventory_profit_potential.sql  sha256:5f838c05861eafd9d26fd0053d7e86620c2921213687986729155fbf327c2a8d
---   20261128000900_sales_profit_summary.sql  sha256:a09f9b1147f9ca99c2d0fa961c80393e32e4595679eb287b5b9a2ef6dee9c9c1
 
 begin;
 
@@ -5806,48 +5805,6 @@ $$;
 
 revoke execute on function public.get_inventory_profit_potential() from public, anon;
 grant execute on function public.get_inventory_profit_potential() to authenticated;
-
-notify pgrst, 'reload schema';
-
--- ============================================================================
--- Migration: 20261128000900_sales_profit_summary.sql
--- ============================================================================
-
-drop function if exists public.get_inventory_profit_potential();
-
-create function public.get_sales_profit_summary()
-returns table (
-  units_sold bigint,
-  sales_revenue numeric,
-  supplier_cost numeric,
-  gross_profit numeric
-)
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  with totals as (
-    select
-      coalesce(sum(item.quantity), 0)::bigint as units_sold,
-      round(coalesce(sum(item.line_total), 0), 2) as sales_revenue,
-      round(coalesce(sum(item.quantity * cost.unit_cost), 0), 2) as supplier_cost
-    from public.sales sale
-    join public.sale_items item on item.sale_id = sale.id
-    join public.sale_item_costs cost on cost.sale_item_id = item.id
-    where sale.status = 'completed'
-  )
-  select
-    totals.units_sold,
-    totals.sales_revenue,
-    totals.supplier_cost,
-    round(totals.sales_revenue - totals.supplier_cost, 2) as gross_profit
-  from totals
-  where public.has_role(array['administrator'::public.app_role, 'manager'::public.app_role]);
-$$;
-
-revoke execute on function public.get_sales_profit_summary() from public, anon;
-grant execute on function public.get_sales_profit_summary() to authenticated;
 
 notify pgrst, 'reload schema';
 

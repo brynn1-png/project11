@@ -59,41 +59,52 @@ export async function loadDashboardPerformance(input: {
   return { ok: true, performance: summarizeDashboardRows((data ?? []) as DashboardDatabaseRow[]) };
 }
 
-export type SalesProfitSummary = {
-  unitsSold: number;
-  salesRevenue: number;
-  supplierCost: number;
-  grossProfit: number;
+export type InventoryProfitRow = {
+  productId: string;
+  productCode: string;
+  productName: string;
+  stockUnit: string;
+  sellableQuantity: number;
+  potentialRevenue: number;
+  inventoryCost: number;
+  potentialGrossProfit: number;
 };
 
-type SalesProfitDatabaseRow = {
-  units_sold: number | string;
-  sales_revenue: number | string;
-  supplier_cost: number | string;
-  gross_profit: number | string;
+type InventoryProfitDatabaseRow = {
+  product_id: string;
+  product_code: string;
+  product_name: string;
+  stock_unit: string;
+  sellable_quantity: number | string;
+  potential_revenue: number | string;
+  inventory_cost: number | string;
+  potential_gross_profit: number | string;
 };
 
-export async function loadSalesProfitSummary(): Promise<{ ok: true; summary: SalesProfitSummary } | { ok: false; message: string }> {
+export async function loadPotentialInventoryProfit(): Promise<{ ok: true; rows: InventoryProfitRow[] } | { ok: false; message: string }> {
   const user = await getCurrentUser();
   if (!user || !hasPermission(user.role, "reports:view_costs")) {
-    return { ok: false, message: "Administrator or manager access is required to view sales profit." };
+    return { ok: false, message: "Administrator or manager access is required to view inventory costs." };
   }
   const limit = await consumeRateLimit("reports_read");
   if (!limit.allowed) return { ok: false, message: rateLimitMessage(limit) };
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("get_sales_profit_summary");
+  const { data, error } = await supabase.rpc("get_inventory_profit_potential");
   if (error) {
-    await logFailure({ source: "server_action", operation: "loadSalesProfitSummary", error, actorId: user.id });
-    return { ok: false, message: error.message.includes("schema cache") ? "Apply the latest database migration to view sales profit." : "Sales profit could not be loaded." };
+    await logFailure({ source: "server_action", operation: "loadInventoryProfitPotential", error, actorId: user.id });
+    return { ok: false, message: error.message.includes("schema cache") ? "Apply the latest database migration to view potential inventory profit." : "Potential inventory profit could not be loaded." };
   }
-  const row = (data?.[0] ?? {}) as Partial<SalesProfitDatabaseRow>;
   return {
     ok: true,
-    summary: {
-      unitsSold: Number(row.units_sold ?? 0),
-      salesRevenue: Number(row.sales_revenue ?? 0),
-      supplierCost: Number(row.supplier_cost ?? 0),
-      grossProfit: Number(row.gross_profit ?? 0),
-    },
+    rows: ((data ?? []) as InventoryProfitDatabaseRow[]).map((row) => ({
+      productId: row.product_id,
+      productCode: row.product_code,
+      productName: row.product_name,
+      stockUnit: row.stock_unit,
+      sellableQuantity: Number(row.sellable_quantity),
+      potentialRevenue: Number(row.potential_revenue),
+      inventoryCost: Number(row.inventory_cost),
+      potentialGrossProfit: Number(row.potential_gross_profit),
+    })),
   };
 }
