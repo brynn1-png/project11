@@ -18,13 +18,13 @@ describe("role permissions", () => {
     expect(hasPermission("cashier", "reports:view_costs")).toBe(false);
   });
 
-  it("separates personal sales reports from organization-wide reports", () => {
+  it("limits sales reports to administrators and managers", () => {
     expect(hasPermission("administrator", "reports:view_sales_all")).toBe(true);
     expect(hasPermission("manager", "reports:view_sales_all")).toBe(true);
     expect(hasPermission("inventory_staff", "reports:view_sales_all")).toBe(false);
     expect(hasPermission("cashier", "reports:view_sales_all")).toBe(false);
     expect(hasPermission("inventory_staff", "reports:view_sales_own")).toBe(false);
-    expect(hasPermission("cashier", "reports:view_sales_own")).toBe(true);
+    expect(hasPermission("cashier", "reports:view_sales_own")).toBe(false);
   });
 
   it("separates checkout from inventory operations", () => {

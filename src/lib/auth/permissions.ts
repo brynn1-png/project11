@@ -39,7 +39,7 @@ const ROLE_PERMISSIONS: Record<AppRole, ReadonlySet<Permission>> = {
     "dashboard:view", "products:view", "stock:receive",
     "issues:report", "transactions:view_own", "transactions:view_all", "reports:view_inventory",
   ]),
-  cashier: new Set(["dashboard:view", "products:view", "sales:record", "returns:request", "sales:remit", "issues:report", "transactions:view_own", "reports:view_sales_own"]),
+  cashier: new Set(["dashboard:view", "products:view", "sales:record", "returns:request", "sales:remit", "issues:report", "transactions:view_own"]),
 };
 
 export function hasPermission(role: AppRole, permission: Permission) {

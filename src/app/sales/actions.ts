@@ -28,7 +28,7 @@ type RecordedSaleRow = {
 };
 
 export type RecordSaleResult =
-  | { ok: true; receipt: ConfirmedSaleReceipt }
+  | { ok: true; receipt: ConfirmedSaleReceipt; remittanceReopened: boolean; businessDayReopened: boolean }
   | { ok: false; message: string };
 
 export async function recordSale(input: RecordSaleInput): Promise<RecordSaleResult> {
@@ -43,6 +43,8 @@ export async function recordSale(input: RecordSaleInput): Promise<RecordSaleResu
   }
 
   const supabase = await createClient();
+  const { data: remittanceBefore } = await supabase.rpc("get_cashier_remittance_summaries", { p_limit: 1 });
+  const previousRemittance = user.role === "cashier" ? ((remittanceBefore ?? []) as Array<{ store_status: string; remitted_at: string | null }>)[0] : undefined;
   const { data, error } = await supabase.rpc("record_sale", {
     p_idempotency_key: parsed.data.idempotencyKey,
     p_items: parsed.data.items.map((item) => ({ product_id: item.productId, quantity: item.quantity })),
@@ -57,18 +59,29 @@ export async function recordSale(input: RecordSaleInput): Promise<RecordSaleResu
     if (error.message.includes("p_cash_received") || error.message.includes("schema cache")) return { ok: false, message: "Apply the latest database migration before recording cash payments." };
     if (error.message.includes("Insufficient sellable stock")) return { ok: false, message: error.message };
     if (error.message.includes("Cash received")) return { ok: false, message: error.message };
-    if (error.message.includes("business day is not open")) return { ok: false, message: "Today’s sales have already been submitted for review." };
-    if (error.message.includes("already been remitted")) return { ok: false, message: "Your sales for today have been remitted. Ask an administrator to reopen your remittance if a sale was missed." };
+    if (error.message.includes("business day is not open")) return { ok: false, message: "Today’s sales have already been verified and are closed." };
+    if (error.message.includes("already been remitted")) return { ok: false, message: "Apply the latest database migration to continue selling after remittance." };
     return { ok: false, message: "The sale could not be confirmed. Inventory was not changed. Refresh and try again." };
   }
 
   const row = (Array.isArray(data) ? data[0] : data) as RecordedSaleRow | null;
   if (!row) return { ok: false, message: "The database did not return a sale confirmation." };
 
+  let remittanceReopened = false;
+  let businessDayReopened = false;
+  if (previousRemittance?.remitted_at) {
+    const { data: remittanceAfter } = await supabase.rpc("get_cashier_remittance_summaries", { p_limit: 1 });
+    const currentRemittance = ((remittanceAfter ?? []) as Array<{ store_status: string; remitted_at: string | null }>)[0];
+    remittanceReopened = currentRemittance?.store_status === "open" && currentRemittance.remitted_at === null;
+    businessDayReopened = previousRemittance.store_status === "pending_review" && currentRemittance?.store_status === "open";
+  }
+
   revalidatePath("/");
 
   return {
     ok: true,
+    remittanceReopened,
+    businessDayReopened,
     receipt: {
       saleNumber: String(row.sale_number), totalAmount: Number(row.total_amount), paymentMethod: row.payment_method,
       cashReceived: Number(row.cash_received), changeDue: Number(row.change_due), soldAt: row.sold_at,

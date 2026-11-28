@@ -71,7 +71,7 @@ export function SalesVerificationView({ notify, canVerify, canReopen }: { notify
   if (loading) return <div className="grid gap-4"><Skeleton className="h-48 rounded-2xl" /><Skeleton className="h-64 rounded-2xl" /></div>;
   if (!canVerify) return <div className="grid gap-5">
     {error && <Alert variant="destructive"><WarningCircle /><AlertTitle>Daily sales unavailable</AlertTitle><AlertDescription>{error}</AlertDescription></Alert>}
-    <Card className="border-[var(--border)] bg-[var(--surface)] shadow-none"><CardHeader><CardTitle>My daily sales</CardTitle><CardDescription>Review your completed sales, then remit them when your shift is done. An administrator must reopen a remittance before you can record a missed sale that day.</CardDescription></CardHeader><CardContent className="flex flex-col gap-3">
+    <Card className="border-[var(--border)] bg-[var(--surface)] shadow-none"><CardHeader><CardTitle>My daily sales</CardTitle><CardDescription>Review your completed sales, then remit them when your shift is done. A new sale after remittance automatically reopens it, so you can remit the updated total again.</CardDescription></CardHeader><CardContent className="flex flex-col gap-3">
       {remittances.length === 0 ? <p className="py-8 text-center text-sm text-[var(--muted-foreground)]">Your daily record appears after your first completed sale.</p> : remittances.map((row) => {
         const expanded = expandedDayId === row.businessDayId;
         const sales = daySales[row.businessDayId] ?? [];

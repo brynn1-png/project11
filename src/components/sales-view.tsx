@@ -40,6 +40,8 @@ export function SalesView({ notify }: { notify: (message: string) => void }) {
   const [scanMode, setScanMode] = useState<SalesScanMode>("sale");
   const [priceProduct, setPriceProduct] = useState<Product | null>(null);
   const [lastSale, setLastSale] = useState<ConfirmedSaleReceipt | null>(null);
+  const [remittanceReopened, setRemittanceReopened] = useState(false);
+  const [businessDayReopened, setBusinessDayReopened] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [manualEntryOpen, setManualEntryOpen] = useState(false);
   const [quantityShortcutProductId, setQuantityShortcutProductId] = useState<string | null>(null);
@@ -124,6 +126,8 @@ export function SalesView({ notify }: { notify: (message: string) => void }) {
     setBarcode("");
     setMessage("");
     setLastSale(null);
+    setRemittanceReopened(false);
+    setBusinessDayReopened(false);
     setManualEntryOpen(false);
     setQuantityShortcutProductId(null);
     setQuantityDraft("");
@@ -252,6 +256,8 @@ export function SalesView({ notify }: { notify: (message: string) => void }) {
       });
       if (!result.ok) return setMessage(result.message);
       setLastSale(result.receipt);
+      setRemittanceReopened(result.remittanceReopened);
+      setBusinessDayReopened(result.businessDayReopened);
       cartRef.current = [];
       lastScannedProductIdRef.current = null;
       setCart([]);
@@ -266,14 +272,14 @@ export function SalesView({ notify }: { notify: (message: string) => void }) {
   }
 
   function startNextSale() {
-    setLastSale(null); setCashReceived(""); setMessage(""); setScanStatus("");
+    setLastSale(null); setRemittanceReopened(false); setBusinessDayReopened(false); setCashReceived(""); setMessage(""); setScanStatus("");
     lastScannedProductIdRef.current = null;
     setManualEntryOpen(false);
     setQuantityShortcutProductId(null); setQuantityDraft("");
     setSaleKey(crypto.randomUUID());
   }
 
-  if (lastSale) return <div className="mx-auto grid max-w-2xl gap-5"><section className="panel p-5 sm:p-6"><div className="mb-5 flex items-start gap-3 rounded-xl bg-emerald-50 p-4 text-emerald-900"><CheckCircle className="mt-0.5 shrink-0" size={22} weight="fill" /><div><h2 className="font-bold">Sale confirmed</h2><p className="mt-1 text-sm">Give the customer {peso(lastSale.changeDue)} change, then print or save their receipt.</p></div></div><SaleReceiptDetails receipt={lastSale} /><div className="mt-6 flex flex-col-reverse gap-2 border-t border-[var(--border)] pt-5 sm:flex-row sm:justify-end"><Button variant="secondary" onClick={startNextSale}>Start next sale</Button><Button onClick={() => window.print()}><Printer size={17} />Print / Save as PDF</Button></div></section><SaleReceiptPrintSheet receipt={lastSale} /></div>;
+  if (lastSale) return <div className="mx-auto grid max-w-2xl gap-5"><section className="panel p-5 sm:p-6"><div className="mb-5 flex items-start gap-3 rounded-xl bg-emerald-50 p-4 text-emerald-900"><CheckCircle className="mt-0.5 shrink-0" size={22} weight="fill" /><div><h2 className="font-bold">Sale confirmed</h2><p className="mt-1 text-sm">Give the customer {peso(lastSale.changeDue)} change, then print or save their receipt.</p></div></div>{remittanceReopened && <Alert className="mb-5 border-amber-200 bg-amber-50 text-amber-950"><WarningCircle /><AlertTitle>{businessDayReopened ? "Daily review reopened" : "Remittance reopened"}</AlertTitle><AlertDescription>{businessDayReopened ? "This sale returned today’s record to open. Remit your updated sales again, then a manager must submit the day for review again." : "This sale changed your daily total. Remit your updated sales again when your shift is finished."}</AlertDescription></Alert>}<SaleReceiptDetails receipt={lastSale} /><div className="mt-6 flex flex-col-reverse gap-2 border-t border-[var(--border)] pt-5 sm:flex-row sm:justify-end"><Button variant="secondary" onClick={startNextSale}>Start next sale</Button><Button onClick={() => window.print()}><Printer size={17} />Print / Save as PDF</Button></div></section><SaleReceiptPrintSheet receipt={lastSale} /></div>;
 
   return (
     <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_420px]">

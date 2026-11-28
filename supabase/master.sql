@@ -13,7 +13,7 @@
 --   Use the ordered migrations for upgrades to an existing database.
 --   Development seed and reset scripts are intentionally excluded.
 --
--- Source migrations (35):
+-- Source migrations (37):
 --   20260915000100_initial_production_schema.sql  sha256:3393480cec6722a317eac49cf501225e7c691f22569050cf4506ced1c34b539a
 --   20260915000200_inventory_read_models.sql  sha256:86bb09e0d3da6b8e6d8479be6808637649d2f3bb9ff97a51d83a15906e0a7af2
 --   20260915000300_sales_workflow.sql  sha256:5f439ccb85b7bc949e47a7e1503313de0165b3ee683a8206d9fabe4d547b5963
@@ -48,7 +48,9 @@
 --   20261128000600_staff_account_removal.sql  sha256:744b16b93c93590a9152c452287f4ee387361bce3188e7b053f9c00915c19923
 --   20261128000700_cashier_only_sales.sql  sha256:eee51c611d557799e4b6b27ef1208b9a200616823bdb9df82a8bb1a8bbb6a702
 --   20261128000800_inventory_profit_potential.sql  sha256:5f838c05861eafd9d26fd0053d7e86620c2921213687986729155fbf327c2a8d
---   20261128000900_sales_profit_summary.sql  sha256:a09f9b1147f9ca99c2d0fa961c80393e32e4595679eb287b5b9a2ef6dee9c9c1
+--   20261128000900_sales_profit_summary.sql  sha256:0043c3f323d6dd5c9de0813d32315c1960003f43b7a63b5a6d9c16e6d089124a
+--   20261128001000_continue_sales_after_remittance.sql  sha256:5708c01342a22528f965cb1ad768144b8dbd484fb9d36f4f8f021206607f58d9
+--   20261128001100_reopen_pending_day_on_sale.sql  sha256:a493067df5ddf1d5ff3d7e7197247af25244eafef5f29762f1a6e7f54ce54e68
 
 begin;
 
@@ -5848,6 +5850,197 @@ $$;
 
 revoke execute on function public.get_sales_profit_summary() from public, anon;
 grant execute on function public.get_sales_profit_summary() to authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ============================================================================
+-- Migration: 20261128001000_continue_sales_after_remittance.sql
+-- ============================================================================
+
+drop trigger if exists sales_prevent_after_cashier_remittance on public.sales;
+drop function if exists public.prevent_sale_after_cashier_remittance();
+
+create function public.refresh_cashier_remittance_on_sale()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_role public.app_role;
+  v_status public.account_status;
+begin
+  select profile.role, profile.status into v_role, v_status
+  from public.profiles profile
+  where profile.id = new.recorded_by
+  for update;
+
+  if v_status is distinct from 'active'::public.account_status then
+    raise exception 'An active account is required.' using errcode = '42501';
+  end if;
+
+  if v_role = 'cashier'::public.app_role then
+    if new.business_day_id is null then
+      raise exception 'A cashier sale requires a business day.' using errcode = '22023';
+    end if;
+
+    insert into public.cashier_remittances (business_day_id, cashier_id)
+    values (new.business_day_id, new.recorded_by)
+    on conflict do nothing;
+
+    update public.cashier_remittances
+    set remitted_at = null
+    where business_day_id = new.business_day_id
+      and cashier_id = new.recorded_by
+      and remitted_at is not null;
+
+    if found then
+      insert into public.audit_logs (actor_id, action, entity_type, entity_id, details)
+      values (
+        new.recorded_by,
+        'cashier_remittance.reopened_by_sale',
+        'business_day',
+        new.business_day_id::text,
+        jsonb_build_object('sale_id', new.id)
+      );
+    end if;
+  end if;
+
+  return new;
+end;
+$$;
+
+create trigger sales_refresh_cashier_remittance
+before insert on public.sales
+for each row execute function public.refresh_cashier_remittance_on_sale();
+
+revoke execute on function public.refresh_cashier_remittance_on_sale() from public, anon, authenticated;
+
+notify pgrst, 'reload schema';
+
+-- ============================================================================
+-- Migration: 20261128001100_reopen_pending_day_on_sale.sql
+-- ============================================================================
+
+create or replace function public.record_sale(
+  p_idempotency_key uuid,
+  p_items jsonb,
+  p_notes text,
+  p_cash_received numeric
+)
+returns table (
+  sale_id uuid,
+  sale_number bigint,
+  total_amount numeric,
+  payment_method text,
+  cash_received numeric,
+  change_due numeric,
+  sold_at timestamptz,
+  cashier_name text,
+  notes text,
+  items jsonb
+)
+language plpgsql
+security definer
+set search_path = ''
+set timezone = 'Asia/Manila'
+as $$
+declare
+  v_sale record;
+  v_payment_method text;
+  v_cash_received numeric(14, 2);
+  v_change_due numeric(14, 2);
+  v_sold_at timestamptz;
+  v_cashier_name text;
+  v_notes text;
+  v_items jsonb;
+  v_business_day_id uuid;
+begin
+  if p_cash_received is null or p_cash_received <= 0 or p_cash_received > 100000000 then
+    raise exception 'Enter a valid cash amount.' using errcode = '22023';
+  end if;
+  v_cash_received := round(p_cash_received, 2);
+
+  if public.current_app_role() = 'cashier'::public.app_role
+    and not exists (select 1 from public.sales sale where sale.idempotency_key = p_idempotency_key) then
+    select day.id into v_business_day_id
+    from public.business_days day
+    where day.business_date = current_date
+      and day.status = 'pending_review'::public.business_day_status
+    for update;
+
+    if found then
+      update public.business_days
+      set status = 'open'::public.business_day_status,
+          submitted_by = null,
+          submitted_at = null
+      where id = v_business_day_id;
+
+      insert into public.audit_logs (actor_id, action, entity_type, entity_id)
+      values ((select auth.uid()), 'business_day.reopened_by_sale', 'business_day', v_business_day_id::text);
+    end if;
+  end if;
+
+  select * into strict v_sale
+  from public.record_sale(p_idempotency_key, p_items, p_notes);
+
+  select sale.payment_method, sale.cash_received, sale.change_due
+  into v_payment_method, v_cash_received, v_change_due
+  from public.sales sale
+  where sale.id = v_sale.sale_id
+  for update;
+
+  if v_payment_method is null then
+    v_cash_received := round(p_cash_received, 2);
+    if v_cash_received < v_sale.total_amount then
+      raise exception 'Cash received is less than the sale total.' using errcode = '22023';
+    end if;
+    v_change_due := round(v_cash_received - v_sale.total_amount, 2);
+    v_payment_method := 'cash';
+
+    update public.sales
+    set payment_method = v_payment_method,
+        cash_received = v_cash_received,
+        change_due = v_change_due
+    where id = v_sale.sale_id;
+
+    insert into public.audit_logs (actor_id, action, entity_type, entity_id, details)
+    values ((select auth.uid()), 'sale.payment_recorded', 'sale', v_sale.sale_id::text,
+      jsonb_build_object('payment_method', v_payment_method, 'cash_received', v_cash_received, 'change_due', v_change_due));
+  end if;
+
+  select
+    sale.sold_at,
+    profile.full_name,
+    sale.notes,
+    coalesce(jsonb_agg(jsonb_build_object(
+      'product_name', product.name,
+      'barcode', product.barcode,
+      'quantity', item.quantity,
+      'unit_price', item.unit_price,
+      'line_total', item.line_total
+    ) order by product.name), '[]'::jsonb)
+  into v_sold_at, v_cashier_name, v_notes, v_items
+  from public.sales sale
+  join public.profiles profile on profile.id = sale.recorded_by
+  join public.sale_items item on item.sale_id = sale.id
+  join public.products product on product.id = item.product_id
+  where sale.id = v_sale.sale_id
+  group by sale.id, profile.full_name;
+
+  return query select
+    v_sale.sale_id::uuid,
+    v_sale.sale_number::bigint,
+    v_sale.total_amount::numeric,
+    v_payment_method,
+    v_cash_received,
+    v_change_due,
+    v_sold_at,
+    v_cashier_name,
+    v_notes,
+    v_items;
+end;
+$$;
 
 notify pgrst, 'reload schema';
 
