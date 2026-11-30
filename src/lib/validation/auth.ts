@@ -22,9 +22,8 @@ export type StaffAccountInput = z.input<typeof staffAccountSchema>;
 
 export const staffAccountUpdateSchema = z.object({
   profileId: z.uuid("Staff account identifier is invalid."),
-  role: staffRoleSchema,
   status: staffStatusSchema,
-});
+}).strict();
 
 export type StaffAccountUpdateInput = z.input<typeof staffAccountUpdateSchema>;
 

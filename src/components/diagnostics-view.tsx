@@ -32,9 +32,9 @@ export function DiagnosticsView({ initial }: { initial: Result }) {
         <h1 className="text-3xl font-bold">Diagnostics</h1>
         <p className="mt-2 text-sm text-[var(--muted-foreground)]">Recorded server failures, newest first. Times are shown in Manila time. Browser-only and past failures may not appear here.</p>
       </header>
-      <form className="mt-6 flex max-w-lg gap-2" onSubmit={(event) => { event.preventDefault(); refresh(search.trim(), 0); }}>
-        <Input aria-label="Search operation" placeholder="Search function or operation" value={search} maxLength={80} onChange={(event) => setSearch(event.target.value)} />
-        <Button type="submit" disabled={pending}>Search</Button>
+      <form className="mt-6 flex max-w-lg flex-col gap-2 sm:flex-row" onSubmit={(event) => { event.preventDefault(); refresh(search.trim(), 0); }}>
+        <div className="min-w-0 flex-1"><Input aria-label="Search operation" placeholder="Search function or operation" value={search} maxLength={80} onChange={(event) => setSearch(event.target.value)} /></div>
+        <Button className="shrink-0" type="submit" disabled={pending}>Search</Button>
       </form>
       {message && <p role="alert" className="mt-5 rounded-xl bg-red-50 p-4 text-sm text-red-800">{message}</p>}
       <div className="mt-6 space-y-3">

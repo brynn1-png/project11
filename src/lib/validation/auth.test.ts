@@ -55,23 +55,29 @@ describe("staff account input", () => {
     expect(staffAccountSchema.safeParse({ ...validAccount, role: "owner" }).success).toBe(false);
   });
 
-  it("accepts a role change for an existing account", () => {
+  it("accepts a status change for an existing account", () => {
     const parsed = staffAccountUpdateSchema.safeParse({
       profileId: "1f0d5b2c-6f1a-4a3f-9a0e-2b7c8d9e0f11",
-      role: "manager",
       status: "active",
     });
     expect(parsed.success).toBe(true);
   });
 
+  it("rejects role changes for an existing account", () => {
+    expect(staffAccountUpdateSchema.safeParse({
+      profileId: "1f0d5b2c-6f1a-4a3f-9a0e-2b7c8d9e0f11",
+      role: "manager",
+      status: "active",
+    }).success).toBe(false);
+  });
+
   it("rejects a profile identifier that is not a uuid", () => {
-    expect(staffAccountUpdateSchema.safeParse({ profileId: "42", role: "manager", status: "active" }).success).toBe(false);
+    expect(staffAccountUpdateSchema.safeParse({ profileId: "42", status: "active" }).success).toBe(false);
   });
 
   it("rejects an unknown account status", () => {
     expect(staffAccountUpdateSchema.safeParse({
       profileId: "1f0d5b2c-6f1a-4a3f-9a0e-2b7c8d9e0f11",
-      role: "manager",
       status: "suspended",
     }).success).toBe(false);
   });

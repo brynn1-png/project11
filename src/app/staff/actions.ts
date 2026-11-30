@@ -127,9 +127,18 @@ export async function updateStaffAccount(
   if (!parsed.success) return { ok: false, message: "Review the account changes and try again." };
 
   const supabase = await createClient();
+  const { data: target, error: targetError } = await supabase
+    .from("profiles")
+    .select("role")
+    .eq("id", parsed.data.profileId)
+    .maybeSingle();
+  if (targetError || !target) {
+    if (targetError) await logFailure({ source: "server_action", operation: "updateStaffAccount.loadRole", error: targetError, actorId: user.id });
+    return { ok: false, message: "That staff account was not found." };
+  }
   const { error } = await supabase.rpc("update_staff_account", {
     p_profile_id: parsed.data.profileId,
-    p_role: parsed.data.role,
+    p_role: target.role,
     p_status: parsed.data.status,
   });
 

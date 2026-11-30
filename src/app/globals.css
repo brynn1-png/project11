@@ -99,19 +99,21 @@ button { -webkit-tap-highlight-color: transparent; }
   font-weight: 600;
 }
 
-.select-field {
-  height: 2.75rem;
-  width: 100%;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface);
-  padding: 0 0.875rem;
-  color: var(--foreground);
-  font-size: 0.875rem;
-  outline: none;
-}
+@layer components {
+  .select-field {
+    height: 2.75rem;
+    width: 100%;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+    padding: 0 0.875rem;
+    color: var(--foreground);
+    font-size: 0.875rem;
+    outline: none;
+  }
 
-.select-field:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+  .select-field:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+}
 
 .data-table { width: 100%; border-collapse: collapse; }
 .data-table th { padding: 0.75rem 1rem; color: var(--muted-foreground); font-size: 0.7rem; font-weight: 700; letter-spacing: 0.04em; text-align: left; text-transform: uppercase; }

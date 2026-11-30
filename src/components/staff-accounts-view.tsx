@@ -14,7 +14,6 @@ import type { UserProfile } from "@/lib/types";
 type AccountDraft = {
   profileId: string;
   fullName: string;
-  role: AppRole;
   status: "active" | "inactive";
 };
 
@@ -90,12 +89,12 @@ export function StaffAccountsView({
     if (!draft) return;
     setDraftError("");
     startTransition(async () => {
-      const result = await updateStaffAccount({ profileId: draft.profileId, role: draft.role, status: draft.status });
+      const result = await updateStaffAccount({ profileId: draft.profileId, status: draft.status });
       if (!result.ok) {
         setDraftError(result.message);
         return;
       }
-      notify(`${draft.fullName} is now ${formatRole(draft.role)} and ${draft.status === "active" ? "active" : "inactive"}.`);
+      notify(`${draft.fullName} is now ${draft.status === "active" ? "active" : "inactive"}.`);
       setDraft(null);
       router.refresh();
     });
@@ -158,7 +157,6 @@ export function StaffAccountsView({
             {visibleUsers.map((user) => {
               const isSelf = user.id === currentUserId;
               const rowDraft = draft?.profileId === user.id ? draft : null;
-              const draftRoleChanged = rowDraft ? rowDraft.role !== user.role : false;
               const draftStatusChanged = rowDraft ? rowDraft.status !== user.status : false;
 
               return <tr key={user.id}>
@@ -171,23 +169,7 @@ export function StaffAccountsView({
                     </span>
                   </div>
                 </td>
-                <td>
-                  {canManage && !isSelf && !user.archivedAt ? (
-                    <select
-                      className="select-field"
-                      aria-label={`Role for ${user.fullName}`}
-                      value={rowDraft && draftRoleChanged ? rowDraft.role : user.role}
-                      disabled={isPending}
-                      onChange={(event) => {
-                        const role = event.target.value as AppRole;
-                        setDraftError("");
-                        setDraft({ profileId: user.id, fullName: user.fullName, role, status: user.status });
-                      }}
-                    >
-                      {APP_ROLES.map((role) => <option key={role} value={role}>{formatRole(role)}</option>)}
-                    </select>
-                  ) : formatRole(user.role)}
-                </td>
+                <td>{formatRole(user.role)}</td>
                 <td>
                   <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${user.archivedAt ? "bg-[var(--muted)] text-[var(--foreground)]" : user.status === "active" ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-[#52605a]"}`}>{user.archivedAt ? "Archived" : user.status === "active" ? "Active" : "Inactive"}</span>
                 </td>
@@ -200,7 +182,7 @@ export function StaffAccountsView({
                       disabled={isPending}
                       onClick={() => {
                         setDraftError("");
-                        setDraft({ profileId: user.id, fullName: user.fullName, role: user.role, status: user.status === "active" ? "inactive" : "active" });
+                        setDraft({ profileId: user.id, fullName: user.fullName, status: user.status === "active" ? "inactive" : "active" });
                       }}
                     >
                       {user.status === "active" ? <><UserMinus data-icon="inline-start" />Deactivate</> : <><UserPlus data-icon="inline-start" />Reactivate</>}
@@ -210,7 +192,7 @@ export function StaffAccountsView({
                   )}
                   {user.archivedAt && <span className="text-xs text-[var(--muted-foreground)]">Preserved for historical records</span>}
                   {isSelf && <span className="text-xs text-[var(--muted-foreground)]">Your own account</span>}
-                  {rowDraft && (draftRoleChanged || draftStatusChanged) && (
+                  {rowDraft && draftStatusChanged && (
                     <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
                       <span className="text-xs font-medium text-[var(--muted-foreground)]">Save changes?</span>
                       <Button type="button" disabled={isPending} onClick={saveDraft}>{isPending ? "Saving…" : "Save"}</Button>
